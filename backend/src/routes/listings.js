@@ -6,6 +6,7 @@ const db = require('../db');
 const auth = require('../middleware/auth');
 const { geocode } = require('../utils/kakao');
 const { rentWarning } = require('../utils/priceCheck');
+const { removeUploadedFile, removeUploadedReq } = require('../utils/files');
 
 const router = express.Router();
 
@@ -90,12 +91,19 @@ router.get('/:id', async (req, res) => {
 
 // ---- POST /api/listings : 매물 등록 (SFR-012) ----
 router.post('/', auth, upload.single('image'), async (req, res) => {
+  let inserted = false;
   try {
     const errs = validate(req.body);
-    if (errs.length) return res.status(400).json({ error: '입력값 오류', fields: errs });
+    if (errs.length) {
+      await removeUploadedReq(req.file);
+      return res.status(400).json({ error: '입력값 오류', fields: errs });
+    }
 
     const geo = await geocode(req.body.address);
-    if (!geo) return res.status(400).json({ error: '주소를 찾을 수 없습니다.', fields: ['address'] });
+    if (!geo) {
+      await removeUploadedReq(req.file);
+      return res.status(400).json({ error: '주소를 찾을 수 없습니다.', fields: ['address'] });
+    }
 
     const b = req.body;
     const [r] = await db.query(
@@ -107,19 +115,27 @@ router.post('/', auth, upload.single('image'), async (req, res) => {
        b.description || null, req.file ? '/uploads/' + req.file.filename : null,
        toBool(b.contact_public)]
     );
+    inserted = true;
     const warning = await rentWarning(geo.lawd_cd, Number(b.rent));
     res.status(201).json({ id: r.insertId, warning });
   } catch (e) {
     console.error(e);
+    if (!inserted) await removeUploadedReq(req.file); // DB에 안 들어갔으면 업로드 파일도 지움
     res.status(500).json({ error: '매물 등록 중 오류가 발생했습니다.' });
   }
 });
 
 // ---- 본인 소유 확인 (SIR-001: 서버 측 권한 검증) ----
+// 실패하면 이미 저장된 업로드 파일도 지운다 (남의 매물에 파일만 쌓이는 것 방지)
 async function ownListing(req, res) {
   const [rows] = await db.query('SELECT * FROM listings WHERE id = ?', [req.params.id]);
-  if (!rows.length) { res.status(404).json({ error: '매물을 찾을 수 없습니다.' }); return null; }
+  if (!rows.length) {
+    await removeUploadedReq(req.file);
+    res.status(404).json({ error: '매물을 찾을 수 없습니다.' });
+    return null;
+  }
   if (rows[0].owner_id !== req.user.id) {
+    await removeUploadedReq(req.file);
     res.status(403).json({ error: '본인이 등록한 매물만 수정/삭제할 수 있습니다.' });
     return null;
   }
@@ -128,11 +144,15 @@ async function ownListing(req, res) {
 
 // ---- PUT /api/listings/:id : 수정 (SFR-013) ----
 router.put('/:id', auth, upload.single('image'), async (req, res) => {
+  let updated = false;
   try {
     const cur = await ownListing(req, res);
     if (!cur) return;
     const errs = validate(req.body, true);
-    if (errs.length) return res.status(400).json({ error: '입력값 오류', fields: errs });
+    if (errs.length) {
+      await removeUploadedReq(req.file);
+      return res.status(400).json({ error: '입력값 오류', fields: errs });
+    }
 
     const b = req.body;
     const sets = [], vals = [];
@@ -145,17 +165,24 @@ router.put('/:id', auth, upload.single('image'), async (req, res) => {
     if (b.contact_public !== undefined) { sets.push('contact_public = ?'); vals.push(toBool(b.contact_public)); }
     if (b.address !== undefined && b.address !== cur.address) {
       const geo = await geocode(b.address);
-      if (!geo) return res.status(400).json({ error: '주소를 찾을 수 없습니다.', fields: ['address'] });
+      if (!geo) {
+        await removeUploadedReq(req.file);
+        return res.status(400).json({ error: '주소를 찾을 수 없습니다.', fields: ['address'] });
+      }
       sets.push('address = ?', 'lat = ?', 'lng = ?', 'lawd_cd = ?');
       vals.push(b.address, geo.lat, geo.lng, geo.lawd_cd);
     }
     if (req.file) { sets.push('image_path = ?'); vals.push('/uploads/' + req.file.filename); }
     if (!sets.length) return res.status(400).json({ error: '수정할 내용이 없습니다.' });
 
+    const oldImage = cur.image_path; // UPDATE 전에 예전 이미지 경로를 따로 보관
     await db.query(`UPDATE listings SET ${sets.join(', ')} WHERE id = ?`, [...vals, cur.id]);
+    updated = true;
+    if (req.file) await removeUploadedFile(oldImage); // 이미지를 바꿨으면 예전 파일 삭제
     res.json({ ok: true });
   } catch (e) {
     console.error(e);
+    if (!updated) await removeUploadedReq(req.file);
     res.status(500).json({ error: '매물 수정 중 오류가 발생했습니다.' });
   }
 });
@@ -164,7 +191,9 @@ router.put('/:id', auth, upload.single('image'), async (req, res) => {
 router.delete('/:id', auth, async (req, res) => {
   const cur = await ownListing(req, res);
   if (!cur) return;
+  const oldImage = cur.image_path;
   await db.query('DELETE FROM listings WHERE id = ?', [cur.id]);
+  await removeUploadedFile(oldImage); // 매물에 붙은 이미지 파일도 삭제
   res.json({ ok: true });
 });
 

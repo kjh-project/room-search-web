@@ -198,3 +198,10 @@ h3 { font-size: 15px; margin: 16px 0 6px; } h4 { font-size: 13px; margin: 14px 0
 .quick-centers button { background: #fff; border: 1px solid var(--line); border-radius: 99px; padding: 3px 9px; font-size: 12px; color: var(--text); }
 .quick-centers button:hover { border-color: var(--blue); }
 .quick-centers button.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+
+/* 소셜 로그인 버튼: 공식 로고 + 문구 (카카오·구글 디자인 가이드) */
+.btn.social { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 45px; }
+.btn.social .brand-mark { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); overflow: hidden; display: inline-block; }
+.btn.social .brand-mark img { position: absolute; max-width: none; }
+.btn.kakao.social { color: rgba(0, 0, 0, 0.85); }
+.btn.google.social { border-color: #747775; color: #1f1f1f; font-family: Roboto, 'Pretendard', system-ui, sans-serif; }

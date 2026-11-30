@@ -92,6 +92,7 @@ export default function MapPage() {
     try {
       const r = await searchKeyword(query.trim());
       setResults(r);
+      track('search_center', { result_count: r.length }); // 검색어 자체는 보내지 않음
       if (!r.length) setMsg('검색 결과가 없어요.');
     } catch (err) {
       setMsg(err.message);

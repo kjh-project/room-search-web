@@ -2,7 +2,7 @@
  * 메인 지도 화면: 중심지 검색·반경·필터(SFR-004 UI) + 지도(SFR-005·006) + 매물 상세/시세(SFR-009·010)
  * + AI 코멘트·체크리스트(SFR-007·008) + 허위 매물 신고(SFR-013) + 집주인 문의 채팅(SFR-014)
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, USE_MOCK } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
@@ -42,8 +42,6 @@ export default function MapPage() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [msg, setMsg] = useState(null);
-  const radiusRef = useRef(radius);
-  radiusRef.current = radius;
 
   // 매물 조회 (중심·반경·필터 변경 시)
   useEffect(() => {
@@ -74,10 +72,8 @@ export default function MapPage() {
     api.getFavorites().then((rows) => setFavIds(new Set(rows.map((r) => r.listing_id)))).catch(() => {});
   }, [user]);
 
-  // 지도 이동이 끝나면(디바운스) 그 위치 기준으로 인프라 재조회
-  const onMapIdle = useCallback((c) => {
-    fetchInfra({ lat: c.lat, lng: c.lng, radius: radiusRef.current }).then(setInfra).catch(() => {});
-  }, []);
+  // 인프라는 항상 '중심지 + 반경 원' 기준으로만 조회한다.
+  // (예전에는 지도를 끌 때마다 화면 중앙 기준으로 다시 찾아서, 같은 반경인데도 개수가 달라졌음)
 
   const onSelectListing = useCallback((l) => setSelectedId(l ? l.listing_id : null), []);
   const openDetail = useCallback((l) => {
@@ -244,8 +240,8 @@ export default function MapPage() {
             <section className="infra-summary">
               <h3>주변 생활 인프라 <span className="muted">(반경 {formatDistance(radius)})</span></h3>
               <ul>
-                <li>🚇 지하철역 {counts.subway}곳 {nearest('subway') && `· 가장 가까운 곳 ${nearest('subway').name}`}</li>
-                <li>🏪 편의점 {counts.convenience}곳</li>
+                <li>🚇 지하철역 {counts.subway}곳 {nearest('subway') && `· 가장 가까운 곳 ${nearest('subway').label || nearest('subway').name} (${formatDistance(nearest('subway').distance_m)})`}</li>
+                <li>🏪 편의점 {counts.convenience >= 45 ? '45곳 이상' : `${counts.convenience}곳`}</li>
                 <li>🛒 대형마트 {counts.mart}곳 {nearest('mart') && `· ${nearest('mart').name}`}</li>
               </ul>
               <InfraChart infra={infra} />
@@ -284,7 +280,6 @@ export default function MapPage() {
           selectedId={selectedId}
           onSelectListing={onSelectListing}
           onOpenDetail={openDetail}
-          onMapIdle={onMapIdle}
         />
       </section>
     </main>

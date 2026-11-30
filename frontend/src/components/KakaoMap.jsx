@@ -139,7 +139,7 @@ export default function KakaoMap({
       const st = INFRA_STYLE[key];
       infraOverlays.current[key] = (infra?.[key] || []).map((p) => {
         const pin = el('div', `infra-pin ${st.cls}`, st.icon);
-        pin.title = `${p.name} (${formatDistance(p.distance_m)})`;
+        pin.title = `${p.label || p.name} (${formatDistance(p.distance_m)})`;
         return new kakao.maps.CustomOverlay({
           position: new kakao.maps.LatLng(p.lat, p.lng),
           content: pin, zIndex: 2,

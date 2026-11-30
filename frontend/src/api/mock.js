@@ -1,31 +1,33 @@
 /**
  * 서버가 준비되기 전 화면 개발·발표 시연용 가짜 데이터.
- * 동의대학교(부산진구 가야동, 법정동 앞 5자리 26230) 주변 기준.
+ * 부산 주요 대학교·생활권(lib/busan.js) 주변에 매물을 흩어 둔다. 주소·편의시설 이름은 예시.
  */
 import { haversine } from '../lib/geo.js';
+import { BUSAN_CENTERS } from '../lib/busan.js';
 
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
-const BASE = { lat: 35.1446, lng: 129.0343 };
 
 // 시드 고정 난수 → 새로고침해도 같은 데이터
 let seed = 7;
 const rand = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
 
 const ROOM_TYPES = ['원룸', '투룸', '오피스텔'];
-let LISTINGS = Array.from({ length: 24 }, (_, i) => {
+const PER_CENTER = 4;
+let LISTINGS = Array.from({ length: BUSAN_CENTERS.length * PER_CENTER }, (_, i) => {
+  const c = BUSAN_CENTERS[i % BUSAN_CENTERS.length];
   const room_type = ROOM_TYPES[i % 3];
   const base = room_type === '원룸' ? 38 : room_type === '투룸' ? 55 : 48;
   return {
     listing_id: i + 1,
-    title: `${['가야', '개금', '당감', '부암'][i % 4]}동 ${room_type} ${i + 1}호`,
-    address: `부산광역시 부산진구 ${['가야동', '개금동', '당감동', '부암동'][i % 4]} ${100 + i}-${i % 7}`,
-    lat: BASE.lat + (rand() - 0.5) * 0.03,
-    lng: BASE.lng + (rand() - 0.5) * 0.035,
+    title: `${c.short} 근처 ${room_type} ${i + 1}호`,
+    address: `부산광역시 ${c.gu} ${c.short} 인근 ${100 + i}-${i % 7} (예시 주소)`,
+    lat: c.lat + (rand() - 0.5) * 0.012, // 반경 1km 안에 대부분 들어오도록
+    lng: c.lng + (rand() - 0.5) * 0.014,
     deposit: [300, 500, 1000, 2000][Math.floor(rand() * 4)],
     rent: Math.round(base + (rand() - 0.5) * 20),
     area: Math.round(16 + rand() * 30),
     room_type,
-    lawd_cd: '26230',
+    lawd_cd: c.lawd,
     owner_id: i < 2 ? 1 : 100 + i, // 1·2번 매물은 목업 사용자(준희)가 등록한 매물
     description: '역세권, 풀옵션(에어컨·세탁기·냉장고). 관리비 5만원 별도.',
     contact_public: i % 2,
@@ -33,28 +35,23 @@ let LISTINGS = Array.from({ length: 24 }, (_, i) => {
   };
 });
 
-const INFRA_SEED = {
-  subway: [
-    { name: '가야역 2호선', lat: 35.1555, lng: 129.0440 },
-    { name: '동의대역 1호선', lat: 35.1593, lng: 129.0371 },
-    { name: '개금역 2호선', lat: 35.1527, lng: 129.0214 },
-  ],
-  convenience: Array.from({ length: 10 }, (_, i) => ({
-    name: `편의점 ${['CU', 'GS25', '세븐일레븐'][i % 3]} ${i + 1}호점`,
-    lat: BASE.lat + (rand() - 0.5) * 0.025,
-    lng: BASE.lng + (rand() - 0.5) * 0.03,
-  })),
-  mart: [
-    { name: '홈플러스 가야점', lat: 35.1531, lng: 129.0412 },
-    { name: '이마트 메트로 개금점', lat: 35.1488, lng: 129.0251 },
-  ],
-};
+// 중심지마다 예시 편의시설 (지하철 1·편의점 5·마트 1)
+const around = (c, spread) => ({ lat: c.lat + (rand() - 0.5) * spread, lng: c.lng + (rand() - 0.5) * spread * 1.2 });
+const INFRA_SEED = { subway: [], convenience: [], mart: [] };
+for (const c of BUSAN_CENTERS) {
+  INFRA_SEED.subway.push({ name: `${c.short} 인근 지하철역 (예시)`, ...around(c, 0.012) });
+  for (let k = 0; k < 5; k++) {
+    INFRA_SEED.convenience.push({ name: `편의점 ${['CU', 'GS25', '세븐일레븐'][k % 3]} ${c.short}${k + 1}호점`, ...around(c, 0.016) });
+  }
+  INFRA_SEED.mart.push({ name: `${c.short} 인근 대형마트 (예시)`, ...around(c, 0.02) });
+}
 
 let favorites = new Set([2, 5]);
 
 export async function getListings({ lat, lng, radius, maxRent, maxDeposit, roomType, sort = 'distance' }) {
   await wait();
-  let rows = LISTINGS.map((l) => ({ ...l, distance_m: Math.round(haversine(lat, lng, l.lat, l.lng)) }))
+  let rows = LISTINGS.map((l) => ({ ...withFlags(l), distance_m: Math.round(haversine(lat, lng, l.lat, l.lng)) }))
+    .filter((l) => !l.hidden) // 신고 누적 매물은 목록에서 숨김
     .filter((l) => l.distance_m <= radius)
     .filter((l) => !maxRent || l.rent <= Number(maxRent))
     .filter((l) => !maxDeposit || l.deposit <= Number(maxDeposit))
@@ -92,13 +89,14 @@ export async function getPriceTrend({ months = 12, roomType }) {
   });
 }
 
-const MOCK_USER = { id: 1, nickname: '최준희', provider: 'kakao' };
+// 시연용: 목업 사용자는 관리자 화면까지 볼 수 있게 관리자로 둔다
+const MOCK_USER = { id: 1, nickname: '최준희', provider: 'kakao', is_admin: true };
 export async function login(provider) { await wait(); return { token: 'mock-token', user: { ...MOCK_USER, provider } }; }
-export async function me() { await wait(50); return MOCK_USER; }
+export async function me() { await wait(50); return { ...MOCK_USER, verified: myVerification.status === 'approved' }; }
 export async function getFavorites() { await wait(); return LISTINGS.filter((l) => favorites.has(l.listing_id)); }
 export async function addFavorite(id) { await wait(50); favorites.add(Number(id)); return null; }
 export async function removeFavorite(id) { await wait(50); favorites.delete(Number(id)); return null; }
-export async function getMyListings() { await wait(); return LISTINGS.filter((l) => l.owner_id === MOCK_USER.id); }
+export async function getMyListings() { await wait(); return LISTINGS.filter((l) => l.owner_id === MOCK_USER.id).map(withFlags); }
 
 // ---- SFR-012·013 매물 등록·관리·신고 ----
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -108,7 +106,7 @@ export async function getListing(id) {
   await wait(150);
   const l = LISTINGS.find((x) => x.listing_id === Number(id));
   if (!l) throw fail(404, '매물을 찾을 수 없습니다.');
-  return { ...l, id: l.listing_id };
+  return { ...withFlags(l), id: l.listing_id }; // 목업 사용자는 관리자라 숨김 매물도 볼 수 있음
 }
 
 function formToObject(form) {
@@ -121,11 +119,14 @@ export async function createListing(form) {
   await wait(500);
   const b = formToObject(form);
   const id = Math.max(...LISTINGS.map((l) => l.listing_id)) + 1;
+  // 목업은 주소 변환을 못 하므로 주소에 들어 있는 학교·구 이름으로 위치를 고른다 (없으면 서면)
+  const addr = String(b.address || '');
+  const near = BUSAN_CENTERS.find((c) => addr.includes(c.short) || addr.includes(c.gu)) || BUSAN_CENTERS[0];
   LISTINGS = [...LISTINGS, {
     listing_id: id, title: b.title, address: b.address,
-    lat: BASE.lat + (rand() - 0.5) * 0.01, lng: BASE.lng + (rand() - 0.5) * 0.01,
+    lat: near.lat + (rand() - 0.5) * 0.01, lng: near.lng + (rand() - 0.5) * 0.01,
     deposit: Number(b.deposit), rent: Number(b.rent), area: Number(b.area), room_type: b.room_type,
-    lawd_cd: '26230', owner_id: MOCK_USER.id, description: b.description || '', contact_public: Number(b.contact_public || 0),
+    lawd_cd: near.lawd, owner_id: MOCK_USER.id, description: b.description || '', contact_public: Number(b.contact_public || 0),
     image_path: null,
   }];
   const avg = 44;
@@ -163,6 +164,7 @@ export async function reportListing(id) {
   if (l.owner_id === MOCK_USER.id) throw fail(400, '본인 매물은 신고할 수 없습니다.');
   if (reported.has(l.listing_id)) throw fail(409, '이미 신고한 매물입니다.');
   reported.add(l.listing_id);
+  reportCounts.set(l.listing_id, (reportCounts.get(l.listing_id) || 0) + 1);
   return { ok: true };
 }
 
@@ -295,5 +297,98 @@ export async function markRead(roomId, lastId) {
   const v = Math.min(Number(lastId) || 0, max);
   if (r.tenant_id === MOCK_USER.id) r.tenant_last_read = Math.max(r.tenant_last_read, v);
   else r.landlord_last_read = Math.max(r.landlord_last_read, v);
+  return { ok: true };
+}
+
+// ---- 집주인 인증·관리자 (목업) ----
+const REPORT_HIDE = 3;
+const reportCounts = new Map([[7, 3], [12, 1]]); // 7번은 신고 누적으로 숨겨진 상태, 12번은 1건
+const reportReasons = new Map([[7, ['사진이랑 실제 방이 달라요', '이미 계약된 방이래요', '연락이 안 돼요']], [12, ['관리비를 숨겼어요']]]);
+const verifiedOwners = new Set([103, 106, 109, 112, 115, 118, 121]);
+let myVerification = { status: 'none' };
+let verSeq = 2;
+let verifications = [{
+  id: 1, user_id: 120, nickname: '부암동 집주인', provider: 'kakao', doc_type: '등기부등본',
+  note: '부암동 원룸 건물 소유자입니다.', status: 'pending', reject_reason: null, has_doc: true,
+  created_at: '2026-11-28T10:00:00Z', reviewed_at: null, listing_count: 1, file: null,
+}];
+
+function withFlags(l) {
+  const n = reportCounts.get(l.listing_id) || 0;
+  const verified = verifiedOwners.has(l.owner_id) || (l.owner_id === MOCK_USER.id && myVerification.status === 'approved');
+  return { ...l, report_count: n, hidden: n >= REPORT_HIDE, owner_verified: verified };
+}
+
+export async function getMyVerification() { await wait(100); return myVerification; }
+
+export async function applyVerification(form) {
+  await wait(400);
+  if (myVerification.status === 'pending') throw fail(409, '이미 심사 중인 신청이 있습니다.');
+  if (myVerification.status === 'approved') throw fail(409, '이미 인증된 집주인입니다.');
+  const file = form.get('doc');
+  if (!(file instanceof File) || !file.size) throw fail(400, '증빙 서류 파일을 올려주세요.');
+  const v = {
+    id: verSeq++, user_id: MOCK_USER.id, nickname: MOCK_USER.nickname, provider: MOCK_USER.provider,
+    doc_type: form.get('docType') || '기타', note: form.get('note') || null, status: 'pending', reject_reason: null,
+    has_doc: true, created_at: new Date().toISOString(), reviewed_at: null, listing_count: 2, file,
+  };
+  verifications = [...verifications, v];
+  myVerification = { status: 'pending', docType: v.doc_type, createdAt: v.created_at };
+  return { id: v.id, status: 'pending' };
+}
+
+export async function adminVerifications(status = 'pending') {
+  await wait();
+  return verifications.filter((v) => v.status === status).map(({ file, ...v }) => v);
+}
+
+const SAMPLE_DOC = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="560"><rect width="100%" height="100%" fill="#fff" stroke="#999"/>
+<text x="210" y="60" font-size="22" text-anchor="middle" font-family="sans-serif">등기사항전부증명서 (예시)</text>
+<text x="40" y="120" font-size="14" font-family="sans-serif">시연용 샘플 서류입니다. 실제 정보가 아닙니다.</text></svg>`;
+
+export async function adminVerificationDocUrl(id) {
+  await wait(100);
+  const v = verifications.find((x) => x.id === Number(id));
+  if (!v || !v.has_doc) throw fail(404, '서류가 없거나 이미 삭제되었습니다.');
+  return URL.createObjectURL(v.file || new Blob([SAMPLE_DOC], { type: 'image/svg+xml' }));
+}
+
+function review(id, status, reason) {
+  const v = verifications.find((x) => x.id === Number(id));
+  if (!v) throw fail(404, '신청을 찾을 수 없습니다.');
+  if (v.status !== 'pending') throw fail(409, '이미 처리된 신청입니다.');
+  Object.assign(v, { status, reject_reason: reason, reviewed_at: new Date().toISOString(), has_doc: false, file: null });
+  if (v.user_id === MOCK_USER.id) myVerification = { status, docType: v.doc_type, rejectReason: reason, createdAt: v.created_at, reviewedAt: v.reviewed_at };
+  if (status === 'approved' && v.user_id !== MOCK_USER.id) verifiedOwners.add(v.user_id);
+  return { ok: true, status };
+}
+export async function approveVerification(id) { await wait(); return review(id, 'approved', null); }
+export async function rejectVerification(id, reason) {
+  await wait();
+  if (!String(reason || '').trim()) throw fail(400, '반려 사유를 입력해주세요.');
+  return review(id, 'rejected', String(reason).trim());
+}
+
+export async function adminReported() {
+  await wait();
+  return LISTINGS.filter((l) => reportCounts.get(l.listing_id))
+    .map((l) => ({
+      id: l.listing_id, title: l.title, address: l.address, deposit: l.deposit, rent: l.rent, room_type: l.room_type,
+      owner_id: l.owner_id, owner_nickname: `집주인 ${l.owner_id}`, report_count: reportCounts.get(l.listing_id),
+      hidden: reportCounts.get(l.listing_id) >= REPORT_HIDE, reasons: reportReasons.get(l.listing_id) || [],
+    }))
+    .sort((a, b) => b.report_count - a.report_count);
+}
+export async function restoreListing(id) {
+  await wait();
+  reportCounts.delete(Number(id)); reportReasons.delete(Number(id)); reported.delete(Number(id));
+  return { ok: true };
+}
+export async function adminDeleteListing(id) {
+  await wait();
+  const before = LISTINGS.length;
+  LISTINGS = LISTINGS.filter((l) => l.listing_id !== Number(id));
+  if (LISTINGS.length === before) throw fail(404, '매물을 찾을 수 없습니다.');
+  reportCounts.delete(Number(id)); favorites.delete(Number(id));
   return { ok: true };
 }

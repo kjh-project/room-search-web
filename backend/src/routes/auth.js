@@ -16,6 +16,7 @@ const jwt = require('jsonwebtoken');
 const db = require('../db');
 const auth = require('../middleware/auth');
 
+const { isAdmin, isVerified } = require('../utils/verify');
 const router = express.Router();
 
 const form = (obj) => new URLSearchParams(Object.entries(obj).filter(([, v]) => v)).toString();
@@ -107,7 +108,8 @@ router.post('/auth/:provider', async (req, res) => {
 router.get('/me', auth, async (req, res) => {
   const [rows] = await db.query('SELECT id, nickname, provider FROM users WHERE id = ?', [req.user.id]);
   if (!rows.length) return res.status(401).json({ error: '존재하지 않는 사용자입니다.' });
-  res.json(toUser(rows[0]));
+  const [admin, verified] = await Promise.all([isAdmin(req.user.id), isVerified(req.user.id)]);
+  res.json({ ...toUser(rows[0]), is_admin: admin, verified }); // 관리자 메뉴·인증 배지 표시용
 });
 
 module.exports = router;

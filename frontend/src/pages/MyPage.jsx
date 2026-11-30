@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { getRecent } from '../lib/recent.js';
+import VerifyPanel from '../components/VerifyPanel.jsx';
 
 function ListingRows({ rows, empty, action }) {
   if (!rows) return <p className="muted">불러오는 중…</p>;
@@ -14,6 +15,7 @@ function ListingRows({ rows, empty, action }) {
         <li key={l.listing_id}>
           <div>
             <strong>{l.title}</strong>
+            {l.hidden && <span className="tag danger">신고 누적으로 숨김 · 관리자 확인 중</span>}
             <span className="muted">{l.room_type} · 보증금 {Number(l.deposit).toLocaleString()} / 월세 {l.rent}만원</span>
           </div>
           {action?.(l)}
@@ -24,7 +26,7 @@ function ListingRows({ rows, empty, action }) {
 }
 
 export default function MyPage() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [tab, setTab] = useState(location.state?.tab || 'fav');
@@ -67,6 +69,7 @@ export default function MyPage() {
         <button className={tab === 'fav' ? 'on' : ''} onClick={() => setTab('fav')}>관심 매물 {favs?.length ?? ''}</button>
         <button className={tab === 'recent' ? 'on' : ''} onClick={() => setTab('recent')}>최근 조회 {recent.length}</button>
         <button className={tab === 'mine' ? 'on' : ''} onClick={() => setTab('mine')}>내가 등록한 매물 {mine?.length ?? ''}</button>
+        <button className={tab === 'verify' ? 'on' : ''} onClick={() => setTab('verify')}>집주인 인증 {user.verified ? '✔' : ''}</button>
       </div>
       {notice && <p className="notice" onClick={() => setNotice(null)}>{notice}</p>}
       {error && <p className="error">{error}</p>}
@@ -75,6 +78,7 @@ export default function MyPage() {
           action={(l) => <button className="btn small outline" onClick={() => unfav(l.listing_id)}>찜 해제</button>} />
       )}
       {tab === 'recent' && <ListingRows rows={recent} empty="최근 본 매물이 없어요." />}
+      {tab === 'verify' && <VerifyPanel onChange={refreshUser} />}
       {tab === 'mine' && (
         <>
           <Link className="btn small" to="/listings/new">+ 새 매물 등록</Link>

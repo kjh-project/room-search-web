@@ -7,6 +7,8 @@ const auth = require('../middleware/auth');
 const { geocode } = require('../utils/kakao');
 const { rentWarning } = require('../utils/priceCheck');
 const { removeUploadedFile, removeUploadedReq } = require('../utils/files');
+const optionalAuth = require('../middleware/optionalAuth');
+const { REPORT_HIDE_THRESHOLD, ownerVerifiedSql, isAdmin } = require('../utils/verify');
 
 const router = express.Router();
 
@@ -47,8 +49,8 @@ router.get('/', async (req, res) => {
     const la = parseFloat(lat), ln = parseFloat(lng);
     if (isNaN(la) || isNaN(ln)) return res.status(400).json({ error: 'lat, lng 가 필요합니다.' });
 
-    const where = [];
-    const params = [la, ln, la]; // 거리식 파라미터
+    const where = ['report_count < ?']; // 신고가 쌓인 매물은 목록에서 숨김 (관리자가 복구 가능)
+    const params = [la, ln, la, REPORT_HIDE_THRESHOLD]; // 거리식 파라미터 + 숨김 기준
     if (minDeposit) { where.push('deposit >= ?'); params.push(Number(minDeposit)); }
     if (maxDeposit) { where.push('deposit <= ?'); params.push(Number(maxDeposit)); }
     if (minRent)    { where.push('rent >= ?');    params.push(Number(minRent)); }
@@ -59,6 +61,7 @@ router.get('/', async (req, res) => {
     const orderBy = sort === 'price' ? 'rent ASC, deposit ASC' : 'distance ASC';
     const sql = `
       SELECT id, title, address, lat, lng, lawd_cd, deposit, rent, area, room_type, image_path,
+             ${ownerVerifiedSql()},
              (6371000 * ACOS(LEAST(1,
                COS(RADIANS(?)) * COS(RADIANS(lat)) * COS(RADIANS(lng) - RADIANS(?)) +
                SIN(RADIANS(?)) * SIN(RADIANS(lat))))) AS distance
@@ -68,7 +71,7 @@ router.get('/', async (req, res) => {
       ORDER BY ${orderBy}
       LIMIT 200`;
     const [rows] = await db.query(sql, params);
-    res.json(rows.map((r) => ({ ...r, distance: Math.round(r.distance) })));
+    res.json(rows.map((r) => ({ ...r, distance: Math.round(r.distance), owner_verified: !!r.owner_verified })));
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: '매물 조회 중 오류가 발생했습니다.' });
@@ -79,14 +82,24 @@ router.get('/', async (req, res) => {
 router.get('/mine', auth, async (req, res) => {
   const [rows] = await db.query(
     'SELECT * FROM listings WHERE owner_id = ? ORDER BY created_at DESC', [req.user.id]);
-  res.json(rows);
+  res.json(rows.map((l) => ({ ...l, hidden: l.report_count >= REPORT_HIDE_THRESHOLD })));
 });
 
 // ---- GET /api/listings/:id ----
-router.get('/:id', async (req, res) => {
-  const [rows] = await db.query('SELECT * FROM listings WHERE id = ?', [req.params.id]);
-  if (!rows.length) return res.status(404).json({ error: '매물을 찾을 수 없습니다.' });
-  res.json(rows[0]);
+router.get('/:id', optionalAuth, async (req, res, next) => {
+  try {
+    const [rows] = await db.query(`SELECT *, ${ownerVerifiedSql()} FROM listings WHERE id = ?`, [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: '매물을 찾을 수 없습니다.' });
+    const l = rows[0];
+    const hidden = l.report_count >= REPORT_HIDE_THRESHOLD;
+    // 숨겨진 매물은 등록한 본인과 관리자만 볼 수 있음
+    if (hidden && !(req.user && (req.user.id === l.owner_id || (await isAdmin(req.user.id))))) {
+      return res.status(404).json({ error: '신고가 누적되어 숨겨진 매물입니다.' });
+    }
+    res.json({ ...l, owner_verified: !!l.owner_verified, hidden });
+  } catch (e) {
+    next(e);
+  }
 });
 
 // ---- POST /api/listings : 매물 등록 (SFR-012) ----

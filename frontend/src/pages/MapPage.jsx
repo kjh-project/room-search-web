@@ -14,23 +14,16 @@ import ReportBox from '../components/ReportBox.jsx';
 import { track } from '../lib/analytics.js';
 import { formatDistance } from '../lib/geo.js';
 import { searchInfraWithSdk, searchKeyword } from '../lib/kakao.js';
+import InfraChart from '../components/charts/InfraChart.jsx';
+import { BUSAN_CENTERS, DEFAULT_CENTER } from '../lib/busan.js';
+import { haversine } from '../lib/geo.js';
 import { pushRecent } from '../lib/recent.js';
 
 const RADII = [500, 1000, 2000, 3000];
-const DEFAULT_CENTER = {
-  lat: Number(import.meta.env.VITE_DEFAULT_LAT) || 35.1446,
-  lng: Number(import.meta.env.VITE_DEFAULT_LNG) || 129.0343,
-  name: '동의대학교',
-};
 
-async function fetchInfra(params) {
-  try {
-    return await api.getInfra(params);
-  } catch (e) {
-    if (USE_MOCK) throw e;
-    // 서버 /api/infra 미구현·장애 시 브라우저 SDK 로 대체
-    return searchInfraWithSdk(params);
-  }
+// 주변 편의시설은 브라우저 카카오 SDK 로 바로 조회 (서버에 /api/infra 없음). 목업 모드만 mock 데이터 사용
+function fetchInfra(params) {
+  return USE_MOCK ? api.getInfra(params) : searchInfraWithSdk(params);
 }
 
 export default function MapPage() {
@@ -112,6 +105,20 @@ export default function MapPage() {
     }
   };
 
+  // 부산 대학교·생활권 바로가기: 실제 모드는 카카오 장소 검색 좌표를 우선 사용 (기본 좌표와 3km 이상 차이 나면 무시)
+  const pickCenter = async (p) => {
+    setDetail(null); setResults([]); setQuery('');
+    let c = { lat: p.lat, lng: p.lng, name: p.name };
+    if (!USE_MOCK) {
+      try {
+        const [r] = await searchKeyword(p.name);
+        if (r && haversine(r.lat, r.lng, p.lat, p.lng) < 3000) c = { lat: r.lat, lng: r.lng, name: p.name };
+      } catch { /* SDK 실패 시 기본 좌표 사용 */ }
+    }
+    setCenter(c);
+    track('pick_center', { center: p.short });
+  };
+
   const toggleFav = async (l) => {
     if (!user) return navigate('/login');
     const has = favIds.has(l.listing_id);
@@ -166,6 +173,14 @@ export default function MapPage() {
             ))}
           </ul>
         )}
+        <div className="quick-centers" aria-label="부산 중심지 바로가기">
+          {BUSAN_CENTERS.map((p) => (
+            <button key={p.name} type="button" title={`${p.name} (${p.gu})`}
+              className={center.name === p.name ? 'on' : ''} onClick={() => pickCenter(p)}>
+              {p.kind === '생활권' ? '🏙️' : '🎓'} {p.short}
+            </button>
+          ))}
+        </div>
         <div className="center-label">📍 중심지: <strong>{center.name}</strong></div>
 
         <div className="seg radius">
@@ -203,6 +218,9 @@ export default function MapPage() {
           <div className="detail">
             <button className="link" onClick={() => setDetail(null)}>← 목록으로</button>
             <h2>{detail.title}</h2>
+            {(full?.owner_verified ?? detail.owner_verified)
+              ? <span className="verified-badge" title="관리자가 증빙 서류를 확인한 집주인">✔ 인증 집주인</span>
+              : <span className="unverified">미인증 집주인 · 계약 전 등기부등본을 꼭 확인하세요</span>}
             <p className="muted">{detail.address}</p>
             <div className="kv">
               <span>보증금/월세</span><strong>{detail.deposit.toLocaleString()} / {detail.rent}만원</strong>
@@ -230,6 +248,7 @@ export default function MapPage() {
                 <li>🏪 편의점 {counts.convenience}곳</li>
                 <li>🛒 대형마트 {counts.mart}곳 {nearest('mart') && `· ${nearest('mart').name}`}</li>
               </ul>
+              <InfraChart infra={infra} />
             </section>
 
             <PricePanel listing={detail} />
@@ -245,6 +264,7 @@ export default function MapPage() {
               <li key={l.listing_id} className={selectedId === l.listing_id ? 'sel' : ''}>
                 <button onClick={() => openDetail(l)}>
                   <strong>{l.deposit.toLocaleString()}/{l.rent}</strong> <span>{l.title}</span>
+                  {l.owner_verified && <span className="verified-badge small">✔ 인증</span>}
                   <span className="muted">{l.room_type} · {l.area}㎡ · {formatDistance(l.distance_m)}</span>
                 </button>
               </li>

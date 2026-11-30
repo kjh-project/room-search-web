@@ -112,3 +112,33 @@ DB: `schema-chat.sql` 실행 (chat_rooms, chat_messages). 실시간 연결 대�
 | `POST /api/chats/:roomId/read` | `{lastId}` → 그 메시지까지 읽음 처리 |
 
 - 채팅방 참여자(세입자·집주인)가 아니면 403을 돌려줍니다.
+
+---
+
+## 집주인 인증 · 관리자 (준희)
+
+DB: `schema-verify.sql` 실행 필요 (schema.sql → schema-ai.sql → schema-chat.sql → **schema-verify.sql** 순서).
+관리자 지정: `INSERT INTO admins (user_id) VALUES (<users.id>);`
+
+증빙 서류는 공개 폴더(`uploads`)가 아니라 `backend/private/verifications`에 저장되고, 관리자만 받을 수 있습니다.
+승인·반려하는 순간 서류 파일은 삭제됩니다.
+
+| 메서드 | 경로 | 권한 | 설명 |
+|---|---|---|---|
+| POST | `/api/verifications` | 로그인 | multipart: `doc`(jpg·png·webp·pdf, 10MB), `docType`, `note` → `201 {id, status:'pending'}` · 심사 중/이미 인증이면 409 |
+| GET | `/api/verifications/me` | 로그인 | `{status: none\|pending\|approved\|rejected, docType, rejectReason, createdAt, reviewedAt}` |
+| GET | `/api/admin/verifications?status=pending` | 관리자 | 신청 목록 (닉네임, 서류 종류, 메모, 등록 매물 수) |
+| GET | `/api/admin/verifications/:id/doc` | 관리자 | 서류 파일 (심사 후엔 404) |
+| POST | `/api/admin/verifications/:id/approve` | 관리자 | 승인 · 이미 처리됐으면 409 |
+| POST | `/api/admin/verifications/:id/reject` | 관리자 | `{reason}` 필수 · 반려된 사용자는 다시 신청 가능 |
+| GET | `/api/admin/reported` | 관리자 | 신고된 매물 (`report_count`, `hidden`, 최근 사유 5개) |
+| POST | `/api/admin/listings/:id/restore` | 관리자 | 신고 기록 삭제 → 다시 노출 |
+| DELETE | `/api/admin/listings/:id` | 관리자 | 허위 매물 삭제 (사진 파일도 삭제) |
+
+관리자가 아니면 `/api/admin/*`는 403입니다.
+
+**기존 API 변경 사항**
+- `GET /api/me`: `is_admin`, `verified` 필드 추가
+- `GET /api/listings`, `GET /api/listings/:id`: `owner_verified`(인증 집주인 여부) 추가
+- 신고 3건 이상(`REPORT_HIDE_THRESHOLD`) 매물은 `GET /api/listings`에서 빠지고, `GET /api/listings/:id`는 등록자·관리자가 아니면 404
+- `GET /api/listings/mine`: `hidden` 필드 추가 (내 매물이 숨김 처리됐는지)

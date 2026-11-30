@@ -1,9 +1,12 @@
-import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { trackPageView } from './lib/analytics.js';
 import { useAuth } from './auth/AuthContext.jsx';
 import MapPage from './pages/MapPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import OAuthCallback from './pages/OAuthCallback.jsx';
 import MyPage from './pages/MyPage.jsx';
+import ListingFormPage from './pages/ListingFormPage.jsx';
 import { USE_MOCK } from './api/client.js';
 
 function RequireLogin({ children }) {
@@ -14,12 +17,24 @@ function RequireLogin({ children }) {
 
 export default function App() {
   const { user, logout } = useAuth();
+  const { pathname } = useLocation();
+
+  // SFR-011: 화면이 바뀔 때마다 page_view (쿼리스트링은 보내지 않음)
+  useEffect(() => {
+    const titles = { '/': '지도', '/login': '로그인', '/mypage': '마이페이지', '/listings/new': '매물 등록' };
+    const name = titles[pathname]
+      || (pathname.startsWith('/oauth') ? '로그인 처리' : pathname.endsWith('/edit') ? '매물 수정' : '기타');
+    document.title = `${name} | 자취방 탐색기`;
+    trackPageView(pathname, document.title);
+  }, [pathname]);
+
   return (
     <div className="app">
       <header className="topbar">
         <Link to="/" className="brand">자취방 탐색기</Link>
         {USE_MOCK && <span className="badge">목업 모드</span>}
         <nav>
+          <Link to="/listings/new">매물 등록</Link>
           {user ? (
             <>
               <Link to="/mypage">{user.nickname} 님</Link>
@@ -35,6 +50,8 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/oauth/:provider" element={<OAuthCallback />} />
         <Route path="/mypage" element={<RequireLogin><MyPage /></RequireLogin>} />
+        <Route path="/listings/new" element={<RequireLogin><ListingFormPage /></RequireLogin>} />
+        <Route path="/listings/:id/edit" element={<RequireLogin><ListingFormPage /></RequireLogin>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>

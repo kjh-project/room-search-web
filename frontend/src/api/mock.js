@@ -12,7 +12,7 @@ let seed = 7;
 const rand = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
 
 const ROOM_TYPES = ['원룸', '투룸', '오피스텔'];
-const LISTINGS = Array.from({ length: 24 }, (_, i) => {
+let LISTINGS = Array.from({ length: 24 }, (_, i) => {
   const room_type = ROOM_TYPES[i % 3];
   const base = room_type === '원룸' ? 38 : room_type === '투룸' ? 55 : 48;
   return {
@@ -26,6 +26,10 @@ const LISTINGS = Array.from({ length: 24 }, (_, i) => {
     area: Math.round(16 + rand() * 30),
     room_type,
     lawd_cd: '26230',
+    owner_id: i < 2 ? 1 : 100 + i, // 1·2번 매물은 목업 사용자(준희)가 등록한 매물
+    description: '역세권, 풀옵션(에어컨·세탁기·냉장고). 관리비 5만원 별도.',
+    contact_public: i % 2,
+    image_path: null,
   };
 });
 
@@ -94,4 +98,113 @@ export async function me() { await wait(50); return MOCK_USER; }
 export async function getFavorites() { await wait(); return LISTINGS.filter((l) => favorites.has(l.listing_id)); }
 export async function addFavorite(id) { await wait(50); favorites.add(Number(id)); return null; }
 export async function removeFavorite(id) { await wait(50); favorites.delete(Number(id)); return null; }
-export async function getMyListings() { await wait(); return LISTINGS.slice(0, 2); }
+export async function getMyListings() { await wait(); return LISTINGS.filter((l) => l.owner_id === MOCK_USER.id); }
+
+// ---- SFR-012·013 매물 등록·관리·신고 ----
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const reported = new Set();
+
+export async function getListing(id) {
+  await wait(150);
+  const l = LISTINGS.find((x) => x.listing_id === Number(id));
+  if (!l) throw fail(404, '매물을 찾을 수 없습니다.');
+  return { ...l, id: l.listing_id };
+}
+
+function formToObject(form) {
+  const o = {};
+  for (const [k, v] of form.entries()) if (!(v instanceof File)) o[k] = v;
+  return o;
+}
+
+export async function createListing(form) {
+  await wait(500);
+  const b = formToObject(form);
+  const id = Math.max(...LISTINGS.map((l) => l.listing_id)) + 1;
+  LISTINGS = [...LISTINGS, {
+    listing_id: id, title: b.title, address: b.address,
+    lat: BASE.lat + (rand() - 0.5) * 0.01, lng: BASE.lng + (rand() - 0.5) * 0.01,
+    deposit: Number(b.deposit), rent: Number(b.rent), area: Number(b.area), room_type: b.room_type,
+    lawd_cd: '26230', owner_id: MOCK_USER.id, description: b.description || '', contact_public: Number(b.contact_public || 0),
+    image_path: null,
+  }];
+  const avg = 44;
+  const r = Number(b.rent);
+  const warning = r > avg * 1.5 ? `입력한 월세가 지역 평균(약 ${avg}만원)보다 매우 높습니다.`
+    : r < avg * 0.5 ? `입력한 월세가 지역 평균(약 ${avg}만원)보다 매우 낮습니다.` : null;
+  return { id, warning };
+}
+
+export async function updateListing(id, form) {
+  await wait(400);
+  const l = LISTINGS.find((x) => x.listing_id === Number(id));
+  if (!l) throw fail(404, '매물을 찾을 수 없습니다.');
+  if (l.owner_id !== MOCK_USER.id) throw fail(403, '본인이 등록한 매물만 수정/삭제할 수 있습니다.');
+  const b = formToObject(form);
+  for (const k of ['deposit', 'rent', 'area']) if (b[k] !== undefined) b[k] = Number(b[k]);
+  if (b.contact_public !== undefined) b.contact_public = Number(b.contact_public);
+  Object.assign(l, b);
+  return { ok: true };
+}
+
+export async function deleteListing(id) {
+  await wait(300);
+  const l = LISTINGS.find((x) => x.listing_id === Number(id));
+  if (!l) throw fail(404, '매물을 찾을 수 없습니다.');
+  if (l.owner_id !== MOCK_USER.id) throw fail(403, '본인이 등록한 매물만 수정/삭제할 수 있습니다.');
+  LISTINGS = LISTINGS.filter((x) => x !== l);
+  favorites.delete(l.listing_id);
+  return { ok: true };
+}
+
+export async function reportListing(id) {
+  await wait(300);
+  const l = LISTINGS.find((x) => x.listing_id === Number(id));
+  if (l.owner_id === MOCK_USER.id) throw fail(400, '본인 매물은 신고할 수 없습니다.');
+  if (reported.has(l.listing_id)) throw fail(409, '이미 신고한 매물입니다.');
+  reported.add(l.listing_id);
+  return { ok: true };
+}
+
+// ---- SFR-007·008 AI (실제는 Gemini). 목업은 매물 숫자로 문장을 만든다 ----
+export async function getAiComment(id) {
+  await wait(900);
+  const l = LISTINGS.find((x) => x.listing_id === Number(id));
+  const market = { months: 6, avgRent: 44, avgDeposit: 780, samples: 312, oldest: 42, latest: 45 };
+  const diff = Math.round(((l.rent - market.avgRent) / market.avgRent) * 100);
+  const infra = [
+    { label: '지하철역', radius: 1000, count: 2, nearestM: 640 },
+    { label: '대형마트', radius: 1000, count: 1, nearestM: 820 },
+    { label: '편의점', radius: 500, count: 9, nearestM: 70 },
+    { label: '약국', radius: 500, count: 3, nearestM: 210 },
+  ];
+  const cmp = diff > 0 ? `약 ${diff}% 비싼` : diff < 0 ? `약 ${-diff}% 저렴한` : '비슷한';
+  return {
+    listingId: l.listing_id,
+    comment: `이 ${l.room_type}의 월세 ${l.rent}만원은 최근 6개월 부산진구 평균 ${market.avgRent}만원보다 ${cmp} 수준입니다. `
+      + '반경 500m 안에 편의점 9곳, 약국 3곳이 있어 생활 편의성은 좋은 편이고, 지하철역은 약 640m 거리입니다. '
+      + `보증금 ${l.deposit}만원 조건과 관리비 포함 항목을 계약 전에 직접 확인해 보세요.`,
+    cached: false,
+    basis: { market, infra },
+  };
+}
+
+export async function getAiChecklist(id) {
+  await wait(1500);
+  return {
+    listingId: Number(id),
+    cached: false,
+    items: [
+      { category: '시설', text: '수압과 온수가 바로 나오는지 샤워기와 싱크대에서 직접 틀어 보기' },
+      { category: '시설', text: '창문 주변과 벽지 모서리에 곰팡이·누수 흔적이 있는지 확인하기' },
+      { category: '시설', text: '옵션 가전(에어컨·세탁기·냉장고)이 정상 작동하는지 켜 보기' },
+      { category: '계약', text: '등기부등본으로 집주인 이름과 근저당 금액 확인하기' },
+      { category: '계약', text: '전입신고·확정일자 가능 여부를 집주인에게 확인하기' },
+      { category: '비용', text: '관리비에 포함된 항목(인터넷·수도·가스)을 명확히 물어보기' },
+      { category: '비용', text: '월세가 시세와 다른 이유(층수·채광·옵션)를 확인하기' },
+      { category: '안전', text: '현관 도어락과 창문 잠금장치 상태 확인하기' },
+      { category: '안전', text: '밤에 집 앞 골목 가로등과 CCTV가 있는지 둘러보기' },
+      { category: '주변', text: '가장 가까운 지하철역까지 실제로 걸어서 시간 재 보기' },
+    ],
+  };
+}

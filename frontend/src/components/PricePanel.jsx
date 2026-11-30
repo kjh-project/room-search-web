@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import { coordToLawdCd } from '../lib/kakao.js';
+import { track } from '../lib/analytics.js';
 import { comparePrice, regionAverage, RECENT_MONTHS, verdictText } from '../lib/price.js';
 import PriceCompareChart from './charts/PriceCompareChart.jsx';
 import PriceTrendChart from './charts/PriceTrendChart.jsx';
@@ -41,7 +42,7 @@ export default function PricePanel({ listing }) {
         <h3>시세 비교</h3>
         <div className="seg">
           {[6, 12].map((m) => (
-            <button key={m} className={months === m ? 'on' : ''} onClick={() => setMonths(m)}>{m}개월</button>
+            <button key={m} className={months === m ? 'on' : ''} onClick={() => { setMonths(m); track('change_price_period', { months: m }); }}>{m}개월</button>
           ))}
         </div>
       </div>

@@ -208,3 +208,92 @@ export async function getAiChecklist(id) {
     ],
   };
 }
+
+// ---- SFR-014~016 채팅 (목업: 집주인이 2초 뒤 자동 답장) ----
+let rooms = [];
+let messages = [];
+let msgSeq = 0;
+const OWNER_NAMES = { 1: '최준희' };
+const nick = (uid) => OWNER_NAMES[uid] || `집주인${uid}`;
+
+function roomView(r) {
+  const me = MOCK_USER.id;
+  const l = LISTINGS.find((x) => x.listing_id === r.listing_id) || {};
+  const iAmTenant = r.tenant_id === me;
+  return {
+    id: r.id,
+    listing: { id: r.listing_id, title: l.title, deposit: l.deposit, rent: l.rent, room_type: l.room_type },
+    role: iAmTenant ? 'tenant' : 'landlord',
+    other: { id: iAmTenant ? r.landlord_id : r.tenant_id, nickname: nick(iAmTenant ? r.landlord_id : r.tenant_id), role: iAmTenant ? 'landlord' : 'tenant' },
+    myLastRead: iAmTenant ? r.tenant_last_read : r.landlord_last_read,
+    otherLastRead: iAmTenant ? r.landlord_last_read : r.tenant_last_read,
+  };
+}
+const unreadOf = (r) => messages.filter((m) => m.room_id === r.id && m.sender_id !== MOCK_USER.id
+  && m.id > (r.tenant_id === MOCK_USER.id ? r.tenant_last_read : r.landlord_last_read)).length;
+const findRoom = (id) => {
+  const r = rooms.find((x) => x.id === Number(id));
+  if (!r) throw fail(404, '채팅방을 찾을 수 없습니다.');
+  return r;
+};
+
+export async function openChat(listingId) {
+  await wait(200);
+  const l = LISTINGS.find((x) => x.listing_id === Number(listingId));
+  if (!l) throw fail(404, '매물을 찾을 수 없습니다.');
+  if (l.owner_id === MOCK_USER.id) throw fail(400, '본인 매물에는 문의할 수 없습니다.');
+  let r = rooms.find((x) => x.listing_id === l.listing_id && x.tenant_id === MOCK_USER.id);
+  if (!r) {
+    r = { id: rooms.length + 1, listing_id: l.listing_id, tenant_id: MOCK_USER.id, landlord_id: l.owner_id,
+      tenant_last_read: 0, landlord_last_read: 0, last_at: Date.now() };
+    rooms.push(r);
+  }
+  return roomView(r);
+}
+export async function getChats() {
+  await wait(150);
+  return [...rooms].sort((a, b) => b.last_at - a.last_at).map((r) => {
+    const last = [...messages].reverse().find((m) => m.room_id === r.id);
+    return { ...roomView(r), lastMessage: last?.body || null, lastMessageAt: last?.created_at || null, unread: unreadOf(r) };
+  });
+}
+export async function getChat(id) { await wait(100); return roomView(findRoom(id)); }
+export async function getUnreadCount() {
+  await wait(50);
+  return { count: rooms.reduce((s, r) => s + unreadOf(r), 0) };
+}
+export async function getMessages(roomId, after = 0) {
+  await wait(100);
+  const r = findRoom(roomId);
+  const list = messages.filter((m) => m.room_id === r.id && m.id > Number(after));
+  return { messages: list.map(({ room_id, ...m }) => m), otherLastRead: roomView(r).otherLastRead };
+}
+export async function sendMessage(roomId, body) {
+  await wait(120);
+  const r = findRoom(roomId);
+  const text = String(body || '').trim();
+  if (!text) throw fail(400, '메시지를 입력해 주세요.');
+  if (text.length > 1000) throw fail(400, '메시지는 1000자 이하로 보내 주세요.');
+  const m = { id: ++msgSeq, room_id: r.id, sender_id: MOCK_USER.id, body: text, created_at: new Date().toISOString() };
+  messages.push(m);
+  r.last_at = Date.now();
+  if (r.tenant_id === MOCK_USER.id) r.tenant_last_read = m.id;
+  // 집주인이 1.5초 뒤 읽고, 2.5초 뒤 답장 (시연용)
+  setTimeout(() => { r.landlord_last_read = Math.max(r.landlord_last_read, m.id); }, 1500);
+  setTimeout(() => {
+    messages.push({ id: ++msgSeq, room_id: r.id, sender_id: r.landlord_id, created_at: new Date().toISOString(),
+      body: '문의 감사합니다! 아직 계약 가능해요. 방문 원하시는 날짜와 시간을 알려 주세요.' });
+    r.last_at = Date.now();
+  }, 2500);
+  const { room_id, ...out } = m;
+  return out;
+}
+export async function markRead(roomId, lastId) {
+  await wait(50);
+  const r = findRoom(roomId);
+  const max = Math.max(0, ...messages.filter((m) => m.room_id === r.id).map((m) => m.id));
+  const v = Math.min(Number(lastId) || 0, max);
+  if (r.tenant_id === MOCK_USER.id) r.tenant_last_read = Math.max(r.tenant_last_read, v);
+  else r.landlord_last_read = Math.max(r.landlord_last_read, v);
+  return { ok: true };
+}

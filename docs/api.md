@@ -96,3 +96,19 @@
 | 동래구 | 26260 | 강서구 | 26440 |
 | 연제구 | 26470 | 수영구 | 26500 |
 | 사상구 | 26530 | 기장군 | 26710 |
+
+## 채팅 (세입자 ↔ 집주인, 로그인 필요)
+
+DB: `schema-chat.sql` 실행 (chat_rooms, chat_messages). 실시간 연결 대신 프론트가 3초마다 새 메시지를 가져옵니다(폴링).
+
+| API | 설명 |
+|---|---|
+| `POST /api/chats` | `{listingId}` → 채팅방 열기(없으면 생성). 본인 매물이면 400 |
+| `GET /api/chats` | 내 채팅방 목록 `[{id, listing, role, other:{id,nickname,role}, lastMessage, lastMessageAt, unread}]` |
+| `GET /api/chats/unread` | `{count}` 전체 안 읽은 메시지 수 (헤더 배지) |
+| `GET /api/chats/:roomId` | 채팅방 정보 (`myLastRead`, `otherLastRead` 포함) |
+| `GET /api/chats/:roomId/messages?after=<id>` | `{messages:[{id, sender_id, body, created_at}], otherLastRead}` — `after` 이후만. 처음엔 최근 50개 |
+| `POST /api/chats/:roomId/messages` | `{body}` (1~1000자) → `201 message`. 사용자당 분당 30개 제한(429) |
+| `POST /api/chats/:roomId/read` | `{lastId}` → 그 메시지까지 읽음 처리 |
+
+- 채팅방 참여자(세입자·집주인)가 아니면 403을 돌려줍니다.

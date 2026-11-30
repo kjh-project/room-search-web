@@ -1,6 +1,6 @@
 /**
  * 메인 지도 화면: 중심지 검색·반경·필터(SFR-004 UI) + 지도(SFR-005·006) + 매물 상세/시세(SFR-009·010)
- * + AI 코멘트·체크리스트(SFR-007·008) + 허위 매물 신고(SFR-013)
+ * + AI 코멘트·체크리스트(SFR-007·008) + 허위 매물 신고(SFR-013) + 집주인 문의 채팅(SFR-014)
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -127,6 +127,18 @@ export default function MapPage() {
     }
   };
 
+  // SFR-014 매물 문의 → 채팅방 열기(이미 있으면 그 방으로)
+  const startChat = async (l) => {
+    if (!user) return navigate('/login');
+    try {
+      const room = await api.openChat(l.listing_id);
+      track('start_chat', { listing_id: l.listing_id });
+      navigate(`/chats/${room.id}`);
+    } catch (e) {
+      setMsg(`채팅을 시작하지 못했어요: ${e.message}`);
+    }
+  };
+
   const counts = useMemo(() => ({
     listing: listings.length,
     subway: infra.subway?.length ?? 0,
@@ -205,6 +217,9 @@ export default function MapPage() {
               </button>
               {user && full && full.owner_id === user.id && (
                 <Link className="btn outline" to={`/listings/${detail.listing_id}/edit`}>내 매물 수정</Link>
+              )}
+              {(!user || (full && full.owner_id !== user.id)) && (
+                <button className="btn outline" onClick={() => startChat(detail)}>💬 집주인에게 문의하기</button>
               )}
             </div>
 

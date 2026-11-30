@@ -8,6 +8,7 @@
  * GET  /api/listings/mine (JWT), GET /api/listings/:id
  * POST/PUT /api/listings (multipart), DELETE /api/listings/:id, POST /api/listings/:id/report
  * GET  /api/ai/comment/:id, GET /api/ai/checklist/:id  (자세한 형식은 docs/api.md)
+ * /api/chats …  세입자↔집주인 채팅 (backend/src/routes/chat.js 주석 참고)
  * GET  /api/infra?lat&lng&radius  (서버에 없으면 브라우저 카카오 SDK 로 대체)
  *
  * ── 준희 담당 backend 라우트 ──
@@ -95,6 +96,18 @@ export const api = {
   deleteListing: (id) => (USE_MOCK ? mock.deleteListing(id) : request(`/listings/${id}`, { method: 'DELETE' })),
   reportListing: (id, reason) =>
     USE_MOCK ? mock.reportListing(id, reason) : request(`/listings/${id}/report`, { method: 'POST', body: { reason } }),
+
+  // SFR-014~016 세입자↔집주인 채팅 (3초 폴링)
+  openChat: (listingId) => (USE_MOCK ? mock.openChat(listingId) : request('/chats', { method: 'POST', body: { listingId } })),
+  getChats: () => (USE_MOCK ? mock.getChats() : request('/chats')),
+  getChat: (roomId) => (USE_MOCK ? mock.getChat(roomId) : request(`/chats/${roomId}`)),
+  getUnreadCount: () => (USE_MOCK ? mock.getUnreadCount() : request('/chats/unread')),
+  getMessages: (roomId, after = 0) =>
+    USE_MOCK ? mock.getMessages(roomId, after) : request(`/chats/${roomId}/messages`, { query: { after } }),
+  sendMessage: (roomId, body) =>
+    USE_MOCK ? mock.sendMessage(roomId, body) : request(`/chats/${roomId}/messages`, { method: 'POST', body: { body } }),
+  markRead: (roomId, lastId) =>
+    USE_MOCK ? mock.markRead(roomId, lastId) : request(`/chats/${roomId}/read`, { method: 'POST', body: { lastId } }),
 
   // SFR-007·008 AI 코멘트·체크리스트 (종환 백엔드, Gemini)
   getAiComment: (id) => (USE_MOCK ? mock.getAiComment(id) : request(`/ai/comment/${id}`)),

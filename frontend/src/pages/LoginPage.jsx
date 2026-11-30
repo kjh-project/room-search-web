@@ -32,6 +32,7 @@ export default function LoginPage() {
   return (
     <main className="login-page">
       <div className="card">
+        <img className="login-logo" src="/logo-192.png" alt="" width="72" height="72" />
         <h1>자취방 탐색기</h1>
         <p className="muted">로그인하면 관심 매물을 저장하고 직접 매물을 등록할 수 있어요.</p>
         <button className="btn kakao social" onClick={() => go('kakao')}>

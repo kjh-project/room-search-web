@@ -44,7 +44,10 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <Link to="/" className="brand">자취방 탐색기</Link>
+        <Link to="/" className="brand">
+          <img src="/logo-64.png" alt="" width="28" height="28" />
+          <span>자취방 탐색기</span>
+        </Link>
         {USE_MOCK && <span className="badge">목업 모드</span>}
         <nav>
           <Link to="/listings/new">매물 등록</Link>

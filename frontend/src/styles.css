@@ -20,7 +20,9 @@ input, select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); 
 
 .app { display: flex; flex-direction: column; height: 100vh; }
 .topbar { display: flex; align-items: center; gap: 12px; padding: 0 18px; height: 54px; background: #fff; border-bottom: 1px solid var(--line); }
-.topbar .brand { font-weight: 800; font-size: 18px; color: var(--text); text-decoration: none; }
+.topbar .brand { font-weight: 800; font-size: 18px; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 7px; }
+.topbar .brand img { display: block; }
+.login-logo { display: block; margin: 0 0 10px; }
 .topbar nav { margin-left: auto; display: flex; gap: 14px; align-items: center; }
 .topbar nav a { color: var(--text); text-decoration: none; }
 .badge { font-size: 11px; background: #fff3bf; color: #8a6d00; padding: 2px 8px; border-radius: 99px; }

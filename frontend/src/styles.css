@@ -205,3 +205,6 @@ h3 { font-size: 15px; margin: 16px 0 6px; } h4 { font-size: 13px; margin: 14px 0
 .btn.social .brand-mark img { position: absolute; max-width: none; }
 .btn.kakao.social { color: rgba(0, 0, 0, 0.85); }
 .btn.google.social { border-color: #747775; color: #1f1f1f; font-family: Roboto, 'Pretendard', system-ui, sans-serif; }
+
+/* 신고 누적 숨김 매물 경고 (찜·채팅) */
+.hidden-warning { margin: 0; padding: 10px 14px; font-size: 13px; line-height: 1.5; color: #8a1c1c; background: #fff4f4; border-bottom: 1px solid #ffd6d6; }

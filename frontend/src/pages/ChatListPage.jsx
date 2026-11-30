@@ -34,6 +34,7 @@ export default function ChatListPage() {
                 <strong>{r.other.nickname}</strong>
                 <span className={`role-tag ${r.role}`}>{r.role === 'tenant' ? '내가 문의' : '내 매물 문의'}</span>
                 <span className="muted chat-listing">{r.listing.title}</span>
+                {r.listing.hidden && <span className="tag danger">⚠️ 신고 누적 매물</span>}
                 <span className="chat-preview">{preview(r.lastMessage)}</span>
               </div>
               <div className="chat-list-side">

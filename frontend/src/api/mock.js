@@ -46,7 +46,7 @@ for (const c of BUSAN_CENTERS) {
   INFRA_SEED.mart.push({ name: `${c.short} 인근 대형마트 (예시)`, ...around(c, 0.02) });
 }
 
-let favorites = new Set([2, 5]);
+let favorites = new Set([2, 5, 7]); // 7번은 신고 누적 숨김 매물 (찜 목록 경고 시연용)
 
 export async function getListings({ lat, lng, radius, maxRent, maxDeposit, roomType, sort = 'distance' }) {
   await wait();
@@ -93,7 +93,7 @@ export async function getPriceTrend({ months = 12, roomType }) {
 const MOCK_USER = { id: 1, nickname: '최준희', provider: 'kakao', is_admin: true };
 export async function login(provider) { await wait(); return { token: 'mock-token', user: { ...MOCK_USER, provider } }; }
 export async function me() { await wait(50); return { ...MOCK_USER, verified: myVerification.status === 'approved' }; }
-export async function getFavorites() { await wait(); return LISTINGS.filter((l) => favorites.has(l.listing_id)); }
+export async function getFavorites() { await wait(); return LISTINGS.filter((l) => favorites.has(l.listing_id)).map(withFlags); }
 export async function addFavorite(id) { await wait(50); favorites.add(Number(id)); return null; }
 export async function removeFavorite(id) { await wait(50); favorites.delete(Number(id)); return null; }
 export async function getMyListings() { await wait(); return LISTINGS.filter((l) => l.owner_id === MOCK_USER.id).map(withFlags); }
@@ -224,7 +224,7 @@ function roomView(r) {
   const iAmTenant = r.tenant_id === me;
   return {
     id: r.id,
-    listing: { id: r.listing_id, title: l.title, deposit: l.deposit, rent: l.rent, room_type: l.room_type },
+    listing: { id: r.listing_id, title: l.title, deposit: l.deposit, rent: l.rent, room_type: l.room_type, hidden: (reportCounts.get(r.listing_id) || 0) >= REPORT_HIDE },
     role: iAmTenant ? 'tenant' : 'landlord',
     other: { id: iAmTenant ? r.landlord_id : r.tenant_id, nickname: nick(iAmTenant ? r.landlord_id : r.tenant_id), role: iAmTenant ? 'landlord' : 'tenant' },
     myLastRead: iAmTenant ? r.tenant_last_read : r.landlord_last_read,

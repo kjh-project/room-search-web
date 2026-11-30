@@ -7,6 +7,7 @@
 const express = require('express');
 const db = require('../db');
 const auth = require('../middleware/auth');
+const { REPORT_HIDE_THRESHOLD } = require('../utils/verify');
 
 const router = express.Router();
 router.use(auth);
@@ -24,13 +25,14 @@ router.get('/', async (req, res) => {
   try {
     const [rows] = await db.query(
       `SELECT l.id, l.title, l.address, l.lat, l.lng, l.deposit, l.rent, l.area, l.room_type, l.lawd_cd,
-              l.image_path, f.created_at AS favorited_at
+              l.image_path, l.report_count, f.created_at AS favorited_at
          FROM favorites f JOIN listings l ON l.id = f.listing_id
         WHERE f.user_id = ?
         ORDER BY f.created_at DESC`,
       [req.user.id]
     );
-    res.json(rows);
+    // 신고 누적으로 숨겨진 매물도 찜 목록에는 남기고 hidden 으로 표시 (화면에서 경고)
+    res.json(rows.map(({ report_count, ...r }) => ({ ...r, hidden: report_count >= REPORT_HIDE_THRESHOLD })));
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: '관심 매물 조회 중 오류가 발생했습니다.' });

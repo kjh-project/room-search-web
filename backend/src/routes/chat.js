@@ -15,6 +15,7 @@
 const express = require('express');
 const db = require('../db');
 const auth = require('../middleware/auth');
+const { REPORT_HIDE_THRESHOLD } = require('../utils/verify');
 
 const router = express.Router();
 router.use(auth);
@@ -43,7 +44,7 @@ async function loadRoom(req, res) {
   const roomId = toId(req.params.roomId);
   if (!roomId) { res.status(400).json({ error: '잘못된 채팅방 번호입니다.' }); return null; }
   const [rows] = await db.query(
-    `SELECT r.*, l.title AS listing_title, l.deposit, l.rent, l.room_type,
+    `SELECT r.*, l.title AS listing_title, l.deposit, l.rent, l.room_type, l.report_count,
             t.nickname AS tenant_nickname, d.nickname AS landlord_nickname
        FROM chat_rooms r
        JOIN listings l ON l.id = r.listing_id
@@ -64,7 +65,10 @@ function view(room, me) {
   const iAmTenant = room.tenant_id === me;
   return {
     id: room.id,
-    listing: { id: room.listing_id, title: room.listing_title, deposit: room.deposit, rent: room.rent, room_type: room.room_type },
+    listing: {
+      id: room.listing_id, title: room.listing_title, deposit: room.deposit, rent: room.rent, room_type: room.room_type,
+      hidden: room.report_count >= REPORT_HIDE_THRESHOLD, // 신고 누적 숨김 매물 → 채팅 화면에서 경고
+    },
     role: iAmTenant ? 'tenant' : 'landlord',
     other: {
       id: iAmTenant ? room.landlord_id : room.tenant_id,
@@ -103,7 +107,7 @@ router.get('/', async (req, res) => {
   try {
     const me = req.user.id;
     const [rows] = await db.query(
-      `SELECT r.*, l.title AS listing_title, l.deposit, l.rent, l.room_type,
+      `SELECT r.*, l.title AS listing_title, l.deposit, l.rent, l.room_type, l.report_count,
               t.nickname AS tenant_nickname, d.nickname AS landlord_nickname,
               (SELECT body FROM chat_messages m WHERE m.room_id = r.id ORDER BY m.id DESC LIMIT 1) AS last_body,
               (SELECT COUNT(*) FROM chat_messages m

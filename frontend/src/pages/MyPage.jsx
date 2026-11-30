@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthContext.jsx';
 import { getRecent } from '../lib/recent.js';
 import VerifyPanel from '../components/VerifyPanel.jsx';
 
-function ListingRows({ rows, empty, action }) {
+function ListingRows({ rows, empty, action, hiddenText = '신고 누적으로 숨김 · 관리자 확인 중' }) {
   if (!rows) return <p className="muted">불러오는 중…</p>;
   if (!rows.length) return <p className="muted">{empty}</p>;
   return (
@@ -15,7 +15,7 @@ function ListingRows({ rows, empty, action }) {
         <li key={l.listing_id}>
           <div>
             <strong>{l.title}</strong>
-            {l.hidden && <span className="tag danger">신고 누적으로 숨김 · 관리자 확인 중</span>}
+            {l.hidden && <span className="tag danger">{hiddenText}</span>}
             <span className="muted">{l.room_type} · 보증금 {Number(l.deposit).toLocaleString()} / 월세 {l.rent}만원</span>
           </div>
           {action?.(l)}
@@ -74,7 +74,7 @@ export default function MyPage() {
       {notice && <p className="notice" onClick={() => setNotice(null)}>{notice}</p>}
       {error && <p className="error">{error}</p>}
       {tab === 'fav' && (
-        <ListingRows rows={favs} empty="찜한 매물이 없어요."
+        <ListingRows rows={favs} empty="찜한 매물이 없어요." hiddenText="⚠️ 신고가 누적돼 숨김 처리된 매물이에요. 거래에 주의하세요"
           action={(l) => <button className="btn small outline" onClick={() => unfav(l.listing_id)}>찜 해제</button>} />
       )}
       {tab === 'recent' && <ListingRows rows={recent} empty="최근 본 매물이 없어요." />}

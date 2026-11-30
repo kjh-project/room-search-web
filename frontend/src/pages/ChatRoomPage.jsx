@@ -103,6 +103,11 @@ export default function ChatRoomPage() {
           </div>
         </div>
       </header>
+      {room.listing.hidden && (
+        <p className="hidden-warning" role="alert">
+          ⚠️ 이 매물은 허위 매물 신고가 여러 건 접수되어 지도에서 숨김 처리됐어요. 관리자가 확인 중이니 계약·송금 전에 꼭 주의하세요.
+        </p>
+      )}
 
       <div className="chat-messages" ref={listRef} onScroll={onScroll}>
         {loaded && messages.length === 0 && (

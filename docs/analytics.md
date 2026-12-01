@@ -12,10 +12,13 @@
 | `add_my_place` / `remove_my_place` | 내 바로가기(⭐) 추가·삭제 | count (장소 이름은 안 보냄) |
 | `search_center` | 중심지 검색 | result_count (검색어는 안 보냄) |
 | `change_radius` | 반경 변경 | radius, center |
-| `apply_filter` | 필터 변경 (1초 뒤 1회) | room_type, sort, max_rent_band, has_max_deposit |
+| `apply_filter` | 필터 변경 (1초 뒤 1회) | room_type, sort, max_rent_band, has_max_deposit, verified (`all`·`user`·`listing`) |
 | `toggle_layer` | 지하철·편의점·마트 표시 켜기/끄기 | layer, on |
 | `view_listing` | 매물 상세 열기 | listing_id, room_type, rent_band, distance_band, owner_verified (`listing` 매물 인증 / `user` 사용자 인증 / `no`) |
 | `apply_listing_verification` | 매물 인증 신청 | doc_type |
+| `share_listing` | 매물 링크 공유 버튼 | method (`copy` 복사 / `share` 휴대폰 공유 창) |
+| `open_shared_listing` | 공유 링크로 들어옴 | result (`ok` / `not_found`) |
+| `compare_listings` | 찜 매물 비교표 열기 | count (2·3) |
 | `review_listing_verification` | 관리자 매물 인증 승인·반려 | result |
 | `view_price_verdict` | 시세 판정 표시 | verdict (cheaper·similar·pricier), pct_band |
 | `change_price_period` | 시세 기간 6/12개월 | months |

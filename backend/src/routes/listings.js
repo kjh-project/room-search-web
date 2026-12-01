@@ -45,10 +45,11 @@ function validate(body, partial = false) {
 }
 
 // ---- GET /api/listings : 반경·가격 조건 탐색 (SFR-004) ----
-// query: lat, lng, radius(m), minDeposit, maxDeposit, minRent, maxRent, roomType, sort(distance|price)
+// query: lat, lng, radius(m), minDeposit, maxDeposit, minRent, maxRent, roomType, sort(distance|price),
+//        verified(user: 사용자 인증 이상 | listing: 매물 인증만)
 router.get('/', async (req, res) => {
   try {
-    const { lat, lng, radius = 1000, minDeposit, maxDeposit, minRent, maxRent, roomType, sort = 'distance' } = req.query;
+    const { lat, lng, radius = 1000, minDeposit, maxDeposit, minRent, maxRent, roomType, sort = 'distance', verified } = req.query;
     const la = parseFloat(lat), ln = parseFloat(lng);
     if (isNaN(la) || isNaN(ln)) return res.status(400).json({ error: 'lat, lng 가 필요합니다.' });
 
@@ -61,6 +62,10 @@ router.get('/', async (req, res) => {
     if (maxRent)    { where.push('rent <= ?');    params.push(Number(maxRent)); }
     if (roomType)   { where.push('room_type = ?'); params.push(roomType); }
     params.push(Number(radius)); // HAVING
+    // 인증 필터: SELECT 에서 계산한 별칭이라 HAVING 에 붙인다
+    const having = ['distance <= ?'];
+    if (verified === 'listing') having.push('listing_verified = 1');
+    else if (verified === 'user') having.push('(listing_verified = 1 OR owner_verified = 1)');
 
     // 매물 인증 → 사용자 인증 → 미인증 순으로 위에, 그 안에서 거리순/가격순
     const orderBy = 'listing_verified DESC, owner_verified DESC, ' + (sort === 'price' ? 'rent ASC, deposit ASC' : 'distance ASC');
@@ -72,7 +77,7 @@ router.get('/', async (req, res) => {
                SIN(RADIANS(?)) * SIN(RADIANS(lat))))) AS distance
       FROM listings
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-      HAVING distance <= ?
+      HAVING ${having.join(' AND ')}
       ORDER BY ${orderBy}
       LIMIT 200`;
     const [rows] = await db.query(sql, params);

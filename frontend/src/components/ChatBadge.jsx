@@ -11,8 +11,12 @@ export default function ChatBadge() {
   usePolling(refresh, 15000);
   useEffect(() => { refresh().catch(() => {}); }, [pathname, refresh]); // 채팅방에서 나오면 바로 줄어들게
   return (
-    <Link to="/chats" className="chat-link">
-      채팅{count > 0 && <span className="unread">{count > 99 ? '99+' : count}</span>}
+    <Link to="/chats" className="chat-link nav-item" aria-label={count > 0 ? `채팅 (안 읽은 메시지 ${count}개)` : '채팅'}>
+      <span className="nav-icon">
+        <img src="/icons/nav-chat.svg" alt="" />
+        {count > 0 && <span className="unread">{count > 99 ? '99+' : count}</span>}
+      </span>
+      <span className="nav-label">채팅</span>
     </Link>
   );
 }

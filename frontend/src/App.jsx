@@ -50,14 +50,20 @@ export default function App() {
         </Link>
         {USE_MOCK && <span className="badge">목업 모드</span>}
         <nav>
-          <Link to="/listings/new">매물 등록</Link>
+          <Link to="/listings/new" className="nav-item">
+            <span className="nav-icon"><img src="/icons/nav-add.svg" alt="" /></span><span className="nav-label">매물 등록</span>
+          </Link>
           {user ? (
             <>
               <ChatBadge />
-              {user.is_admin && <Link to="/admin">관리자</Link>}
-              <Link to="/mypage">
-                <span className="only-wide">{user.nickname} 님</span>
-                <span className="only-narrow">내 정보</span>
+              {user.is_admin && (
+                <Link to="/admin" className="nav-item">
+                  <span className="nav-icon"><img src="/icons/nav-admin.svg" alt="" /></span><span className="nav-label">관리자</span>
+                </Link>
+              )}
+              <Link to="/mypage" className="nav-item">
+                <span className="nav-icon"><img src="/icons/nav-my.svg" alt="" /></span>
+                <span className="nav-label"><span className="only-wide">{user.nickname} 님</span><span className="only-narrow">내 정보</span></span>
               </Link>
               <button className="link" onClick={logout}>로그아웃</button>
             </>

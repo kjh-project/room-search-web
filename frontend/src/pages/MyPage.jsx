@@ -5,6 +5,8 @@ import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { getRecent } from '../lib/recent.js';
 import VerifyPanel, { checkDoc } from '../components/VerifyPanel.jsx';
+import CompareView from '../components/CompareView.jsx';
+import { MAX_COMPARE, toggleCompare } from '../lib/compare.js';
 import { track } from '../lib/analytics.js';
 import { ListingBadge, UserBadge } from '../components/VerifyBadges.jsx';
 
@@ -97,6 +99,13 @@ export default function MyPage() {
   const [confirmDel, setConfirmDel] = useState(null);
   const [verifying, setVerifying] = useState(null); // 매물 인증 신청 폼을 연 매물 id // 삭제 확인 중인 매물 id (브라우저 confirm 창 대신 버튼 2번 누르기)
   const [favs, setFavs] = useState(null);
+  const [picked, setPicked] = useState([]); // 비교할 찜 매물 id
+  const [comparing, setComparing] = useState(false);
+  const pick = (id) => {
+    const r = toggleCompare(picked, id);
+    setPicked(r.ids); setError(r.error || null);
+    if (r.ids.length < 2) setComparing(false);
+  };
   const [mine, setMine] = useState(null);
   const [error, setError] = useState(null);
   const recent = getRecent();
@@ -139,8 +148,29 @@ export default function MyPage() {
       {notice && <p className="notice" onClick={() => setNotice(null)}>{notice}</p>}
       {error && <p className="error">{error}</p>}
       {tab === 'fav' && (
-        <ListingRows rows={favs} empty="찜한 매물이 없어요." hiddenText="⚠️ 신고가 누적돼 숨김 처리된 매물이에요. 거래에 주의하세요"
-          action={(l) => <button className="btn small outline" onClick={() => unfav(l.listing_id)}>찜 해제</button>} />
+        <>
+          {favs?.length >= 2 && (
+            <div className="compare-bar">
+              <span className="muted">비교할 매물을 2~{MAX_COMPARE}개 고르세요 ({picked.length}개 선택)</span>
+              <button className="btn small" disabled={picked.length < 2} onClick={() => setComparing(true)}>선택한 매물 비교하기</button>
+            </div>
+          )}
+          {comparing && picked.length >= 2 && (
+            <CompareView userId={user.id} onClose={() => setComparing(false)}
+              listings={picked.map((id) => favs.find((f) => f.listing_id === id)).filter(Boolean)} />
+          )}
+          <ListingRows rows={favs} empty="찜한 매물이 없어요." hiddenText="⚠️ 신고가 누적돼 숨김 처리된 매물이에요. 거래에 주의하세요"
+            action={(l) => (
+              <div className="row-btns">
+                {favs.length >= 2 && (
+                  <label className="compare-check">
+                    <input type="checkbox" checked={picked.includes(l.listing_id)} onChange={() => pick(l.listing_id)} /> 비교
+                  </label>
+                )}
+                <button className="btn small outline" onClick={() => { unfav(l.listing_id); setPicked((p) => p.filter((x) => x !== l.listing_id)); }}>찜 해제</button>
+              </div>
+            )} />
+        </>
       )}
       {tab === 'recent' && <ListingRows rows={recent} empty="최근 본 매물이 없어요." />}
       {tab === 'verify' && <VerifyPanel onChange={refreshUser} />}

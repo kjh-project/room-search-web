@@ -48,14 +48,15 @@ for (const c of BUSAN_CENTERS) {
 
 let favorites = new Set([2, 5, 7]); // 7번은 신고 누적 숨김 매물 (찜 목록 경고 시연용)
 
-export async function getListings({ lat, lng, radius, maxRent, maxDeposit, roomType, sort = 'distance' }) {
+export async function getListings({ lat, lng, radius, maxRent, maxDeposit, roomType, sort = 'distance', verified = '' }) {
   await wait();
   let rows = LISTINGS.map((l) => ({ ...withFlags(l), distance_m: Math.round(haversine(lat, lng, l.lat, l.lng)) }))
     .filter((l) => !l.hidden && l.review_status === 'approved') // 신고 누적·심사 전 매물은 목록에서 숨김
     .filter((l) => l.distance_m <= radius)
     .filter((l) => !maxRent || l.rent <= Number(maxRent))
     .filter((l) => !maxDeposit || l.deposit <= Number(maxDeposit))
-    .filter((l) => !roomType || l.room_type === roomType);
+    .filter((l) => !roomType || l.room_type === roomType)
+    .filter((l) => (verified === 'listing' ? l.listing_verified : verified === 'user' ? l.listing_verified || l.owner_verified : true));
   const byKey = sort === 'price' ? (a, b) => a.rent - b.rent : (a, b) => a.distance_m - b.distance_m;
   // 매물 인증 → 사용자 인증 → 미인증 순, 그 안에서 거리순/가격순
   rows.sort((a, b) => (b.listing_verified - a.listing_verified) || (b.owner_verified - a.owner_verified) || byKey(a, b));

@@ -3,7 +3,7 @@
  * + AI 코멘트·체크리스트(SFR-007·008) + 허위 매물 신고(SFR-013) + 집주인 문의 채팅(SFR-014)
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, USE_MOCK } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import KakaoMap from '../components/KakaoMap.jsx';
@@ -18,13 +18,14 @@ import { searchInfraWithSdk, searchKeyword } from '../lib/kakao.js';
 import InfraChart from '../components/charts/InfraChart.jsx';
 import { BUSAN_CENTERS, DEFAULT_CENTER } from '../lib/busan.js';
 import { addPlace, loadPlaces, removePlace, savePlaces, LABEL_MAX } from '../lib/myPlaces.js';
+import { shareListing, sharedListingId } from '../lib/share.js';
 import { haversine } from '../lib/geo.js';
 import { pushRecent } from '../lib/recent.js';
 
 const RADII = [500, 1000, 2000, 3000];
 
 // 주변 편의시설은 브라우저 카카오 SDK 로 바로 조회 (서버에 /api/infra 없음). 목업 모드만 mock 데이터 사용
-const DEFAULT_FILTERS = { maxRent: '', maxDeposit: '', roomType: '', sort: 'distance' };
+const DEFAULT_FILTERS = { maxRent: '', maxDeposit: '', roomType: '', sort: 'distance', verified: '' };
 
 function fetchInfra(params) {
   return USE_MOCK ? api.getInfra(params) : searchInfraWithSdk(params);
@@ -94,7 +95,7 @@ export default function MapPage() {
       track('apply_filter', {
         room_type: filters.roomType || 'all', sort: filters.sort,
         max_rent_band: filters.maxRent ? rentBand(filters.maxRent) : 'none',
-        has_max_deposit: filters.maxDeposit ? 'yes' : 'no',
+        has_max_deposit: filters.maxDeposit ? 'yes' : 'no', verified: filters.verified || 'all',
       });
     }, 1000);
     return () => clearTimeout(t);
@@ -134,6 +135,36 @@ export default function MapPage() {
       distance_band: distanceBand(l.distance_m), owner_verified: l.listing_verified ? 'listing' : l.owner_verified ? 'user' : 'no',
     });
   }, []);
+
+  // 공유 링크(?listing=번호)로 들어오면 그 매물 위치를 중심지로 하고 상세를 바로 연다
+  const location = useLocation();
+  useEffect(() => {
+    const id = sharedListingId(location.search);
+    if (!id) return;
+    let alive = true;
+    api.getListing(id)
+      .then((r) => {
+        if (!alive) return;
+        setCenter({ lat: Number(r.lat), lng: Number(r.lng), name: r.title, at: Date.now() });
+        openDetail({ ...r, distance_m: 0 });
+        track('open_shared_listing', { result: 'ok' });
+      })
+      .catch(() => {
+        if (!alive) return;
+        setMsg('공유받은 매물을 찾을 수 없어요. 삭제됐거나 아직 공개되지 않은 매물이에요.');
+        track('open_shared_listing', { result: 'not_found' });
+      })
+      .finally(() => alive && navigate('/', { replace: true })); // 주소창의 ?listing= 정리
+    return () => { alive = false; };
+  }, [location.search]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [shared, setShared] = useState(null); // 'copy' | 'share' — 버튼에 잠깐 표시
+  const share = async (l) => {
+    const how = await shareListing({ id: l.listing_id, title: l.title });
+    if (how === 'cancel') return;
+    setShared(how); setTimeout(() => setShared(null), 2000);
+    track('share_listing', { method: how });
+  };
 
   const changeRadius = (r) => {
     setRadius(r);
@@ -284,6 +315,13 @@ export default function MapPage() {
               <option value="distance">거리순</option><option value="price">가격순</option>
             </select>
           </label>
+          <label className="span2">인증
+            <select value={filters.verified} onChange={(e) => setFilters({ ...filters, verified: e.target.value })}>
+              <option value="">전체 매물</option>
+              <option value="user">인증 매물만 (사용자 인증 이상)</option>
+              <option value="listing">매물 인증만 (등기부등본 확인)</option>
+            </select>
+          </label>
         </div>
 
         {msg && <p className="error" onClick={() => setMsg(null)}>{msg}</p>}
@@ -313,6 +351,9 @@ export default function MapPage() {
               {(!user || (full && full.owner_id !== user.id)) && (
                 <button className="btn outline" onClick={() => startChat(detail)}>💬 집주인에게 문의하기</button>
               )}
+              <button className="btn outline" onClick={() => share(detail)} aria-live="polite">
+                {shared === 'copy' ? '✓ 링크 복사됨' : shared === 'share' ? '✓ 공유했어요' : '🔗 링크 공유'}
+              </button>
             </div>
 
             <section className="infra-summary">

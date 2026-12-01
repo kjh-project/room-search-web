@@ -25,6 +25,13 @@ input, select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); 
 .login-logo { display: block; margin: 0 0 10px; }
 .topbar nav { margin-left: auto; display: flex; gap: 14px; align-items: center; }
 .topbar nav a { color: var(--text); text-decoration: none; }
+/* 헤더 메뉴 아이콘 (public/icons) + 안 읽은 채팅 수는 아이콘 오른쪽 위에 */
+.nav-item { display: inline-flex; align-items: center; gap: 5px; }
+.nav-icon { position: relative; display: inline-flex; }
+.nav-icon img { width: 20px; height: 20px; display: block; }
+.chat-link .nav-icon { margin-right: 5px; }
+.nav-icon .unread { position: absolute; top: -7px; right: -11px; margin: 0; min-width: 16px; line-height: 16px; font-size: 10px; padding: 0 4px; box-shadow: 0 0 0 2px #fff; }
+.nav-item:hover .nav-label { color: var(--blue); }
 .badge { font-size: 11px; background: #fff3bf; color: #8a6d00; padding: 2px 8px; border-radius: 99px; }
 
 /* 지도 화면 */
@@ -43,6 +50,7 @@ input, select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); 
 .seg button.on { background: var(--blue); color: #fff; }
 .seg.radius { display: flex; } .seg.radius button { flex: 1; }
 .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.filters .span2 { grid-column: 1 / -1; }
 .filters label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
 .listing-list { list-style: none; margin: 0; padding: 0; }
 .listing-list li { border-bottom: 1px solid var(--line); }
@@ -243,6 +251,8 @@ h3 { font-size: 15px; margin: 16px 0 6px; } h4 { font-size: 13px; margin: 14px 0
   .topbar nav { gap: 12px; font-size: 14px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
   .topbar nav::-webkit-scrollbar { display: none; }
   .topbar nav > * { flex-shrink: 0; }
+  .nav-item { flex-direction: column; gap: 1px; font-size: 11px; line-height: 1.1; }
+  .nav-icon img { width: 22px; height: 22px; }
   /* 아이폰은 글자 16px 미만 입력칸을 누르면 화면이 확대됨 → 16px 로 */
   input, select, textarea { font-size: 16px; }
   /* 탭: 줄바꿈 없이 옆으로 밀기 */
@@ -273,3 +283,27 @@ h3 { font-size: 15px; margin: 16px 0 6px; } h4 { font-size: 13px; margin: 14px 0
 .review-thumb.empty { display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); }
 @media (max-width: 760px) { .review-thumb { width: 72px; height: 56px; } }
 .review-card .tag, .review-card .verified-badge { align-self: flex-start; margin-left: 0; }
+
+/* 찜한 매물 비교 */
+.compare-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 10px; padding: 10px 12px; background: #f3f6ff; border-radius: 10px; }
+.compare-check { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.compare-view { margin: 0 0 14px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.compare-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.compare-head h2 { margin: 0; font-size: 17px; }
+.compare-head label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-left: auto; white-space: nowrap; }
+.compare-scroll { overflow-x: auto; }
+.compare-table { border-collapse: collapse; width: 100%; min-width: 420px; font-size: 13px; }
+.compare-table th, .compare-table td { border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: left; vertical-align: top; }
+.compare-table thead th { font-size: 14px; }
+.compare-table tbody th { color: var(--muted); font-weight: 600; white-space: nowrap; width: 92px; }
+.compare-table td.best { background: #eefaf3; font-weight: 700; color: #0b7a4b; }
+.compare-table .best-mark { font-weight: 400; }
+@media (max-width: 760px) {
+  .chat-link .nav-icon { margin-right: 0; }
+  .topbar nav { padding: 7px 4px 2px 0; } /* 가로 스크롤 영역이 숫자 배지 윗부분을 자르지 않게 */
+  .compare-view { padding: 10px; }
+  .compare-table { min-width: 0; font-size: 12px; }
+  .compare-table tbody th { width: 58px; white-space: normal; }
+  .compare-table th, .compare-table td { padding: 7px 4px; }
+  .compare-table .btn.small { padding: 4px 6px; font-size: 12px; }
+}

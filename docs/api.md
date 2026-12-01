@@ -175,6 +175,8 @@ DB: `schema-verify.sql` 의 `listing_reviews` 테이블 (`sudo update` 가 자�
 | 🏠 매물 인증 | 그 매물의 등기부등본 등 소유 서류를 관리자가 확인 | 마이페이지 → 내가 등록한 매물 → 매물 인증 신청 |
 
 - 목록(`GET /api/listings`) 정렬: 매물 인증 → 사용자 인증 → 미인증, 그 안에서 거리순/가격순
+- 목록 인증 필터: `verified=user` (사용자 인증 이상) · `verified=listing` (매물 인증만), 비우면 전체
+- 찜 목록(`GET /api/favorites`)에도 `owner_verified`, `listing_verified` (비교표용)
 - 목록·상세·관리자 매물 심사 응답에 `owner_verified`(사용자 인증), `listing_verified`(매물 인증)
 - `GET /api/listings/mine` 에 `listing_verify_status` (`none`·`pending`·`approved`·`rejected`·`expired`), `listing_verify_reason`
 - 매물 **주소를 바꾸면** 매물 인증은 `expired` (서류가 맞지 않으므로). 사용자 인증 자격은 유지

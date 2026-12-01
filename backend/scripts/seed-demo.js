@@ -1,0 +1,149 @@
+/**
+ * 발표 시연용 예시 매물 넣기 (준희)
+ *   node scripts/seed-demo.js          예시 매물 넣기 (이전에 넣은 예시 매물은 지우고 다시)
+ *   node scripts/seed-demo.js --clear  예시 매물만 지우기
+ *
+ * - 학교 '안'이 아니라 학교 주변 자취촌 동네에 배치: 카카오 주소 검색으로 동네 중심 좌표를 받고,
+ *   학교에서 그 동네 방향으로 350m~1km 떨어진 곳에 흩어 놓는다.
+ * - 주소는 실제 건물 번지 대신 "○○동 일대 (시연용 예시)"로만 적는다 (실제 집 주소가 노출되지 않게).
+ * - 월세는 실제 수집된 지역 시세(price_cache) 기준 ±15% 안에서 정한다 (일부는 일부러 싸게/비싸게).
+ * - 예시 집주인 계정(provider='demo') 3명이 등록, 그중 1명은 '인증 집주인'.
+ * - 심사 대기 예시 2개를 남겨 관리자 '매물 심사' 시연에 쓴다.
+ */
+const path = require('path');
+const APP = process.env.APP_DIR || path.join(__dirname, '..');
+require(path.join(APP, 'node_modules/dotenv')).config({ path: path.join(APP, '.env') });
+const db = require(path.join(APP, 'src/db'));
+const { geocode, searchPlaces } = require(path.join(APP, 'src/utils/kakao'));
+
+// 중심지(학교·생활권) → 주변 자취촌 동네
+const AREAS = [
+  { place: '서면역', short: '서면', dong: '부산 부산진구 부전동', dongName: '부전동' },
+  { place: '부산대학교', short: '부산대', dong: '부산 금정구 장전동', dongName: '장전동' },
+  { place: '부경대학교 대연캠퍼스', short: '부경대', dong: '부산 남구 대연동', dongName: '대연동' },
+  { place: '경성대학교', short: '경성대', dong: '부산 남구 대연동', dongName: '대연동' },
+  { place: '동아대학교 승학캠퍼스', short: '동아대', dong: '부산 사하구 하단동', dongName: '하단동' },
+  { place: '동의대학교', short: '동의대', dong: '부산 부산진구 가야동', dongName: '가야동' },
+  { place: '동서대학교', short: '동서대', dong: '부산 사상구 주례동', dongName: '주례동' },
+  { place: '신라대학교', short: '신라대', dong: '부산 사상구 괘법동', dongName: '괘법동' },
+  { place: '부산외국어대학교', short: '부산외대', dong: '부산 금정구 남산동', dongName: '남산동' },
+  { place: '부산교육대학교', short: '부산교대', dong: '부산 연제구 거제동', dongName: '거제동' },
+  { place: '한국해양대학교', short: '해양대', dong: '부산 영도구 동삼동', dongName: '동삼동' },
+];
+const PER_AREA = 3;
+
+// 고정 시드 난수 → 다시 돌려도 같은 결과
+let seed = 20261207;
+const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+
+const R = 6371000;
+const toRad = (d) => (d * Math.PI) / 180;
+function distance(a, b) {
+  const dLat = toRad(b.lat - a.lat), dLng = toRad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function bearing(a, b) {
+  const y = Math.sin(toRad(b.lng - a.lng)) * Math.cos(toRad(b.lat));
+  const x = Math.cos(toRad(a.lat)) * Math.sin(toRad(b.lat)) - Math.sin(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.cos(toRad(b.lng - a.lng));
+  return Math.atan2(y, x);
+}
+function offset(p, meters, theta) {
+  return {
+    lat: p.lat + (meters * Math.cos(theta)) / 111320,
+    lng: p.lng + (meters * Math.sin(theta)) / (111320 * Math.cos(toRad(p.lat))),
+  };
+}
+
+const TYPES = [
+  { type: '원룸', k: 1.0, area: [16, 23], deposits: [300, 500, 1000] },
+  { type: '원룸', k: 1.0, area: [17, 24], deposits: [300, 500] },
+  { type: '오피스텔', k: 1.15, area: [20, 28], deposits: [500, 1000] },
+  { type: '투룸', k: 1.35, area: [30, 40], deposits: [1000, 2000] },
+];
+const OPTIONS = ['풀옵션(에어컨·세탁기·냉장고)', '에어컨·냉장고 기본 옵션', '신축 풀옵션', '복층 구조', '남향 채광 좋음', '분리형 원룸'];
+const EXTRAS = ['관리비 5만원(인터넷 포함)', '관리비 7만원', '관리비 별도 없음', '주차 가능', '반려동물 협의 가능', '보안 CCTV·도어락'];
+
+async function areaAvgRent(lawd) {
+  const [rows] = await db.query(
+    `SELECT SUM(avg_rent * sample_count) / SUM(sample_count) AS r FROM price_cache
+     WHERE lawd_cd = ? AND deal_ym >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 6 MONTH), '%Y%m')`, [lawd]);
+  return rows[0] && rows[0].r ? Number(rows[0].r) : 40;
+}
+
+async function demoOwners() {
+  const owners = [
+    { pid: 'demo-a', nickname: '예시 집주인 A' },
+    { pid: 'demo-b', nickname: '예시 집주인 B' },
+    { pid: 'demo-c', nickname: '예시 집주인 C' },
+  ];
+  for (const o of owners) {
+    await db.query(
+      `INSERT INTO users (provider, provider_id, nickname) VALUES ('demo', ?, ?)
+       ON DUPLICATE KEY UPDATE nickname = VALUES(nickname)`, [o.pid, o.nickname]);
+    const [[u]] = await db.query("SELECT id FROM users WHERE provider = 'demo' AND provider_id = ?", [o.pid]);
+    o.id = u.id;
+  }
+  // A 는 인증 집주인 (배지 시연용)
+  const [v] = await db.query("SELECT 1 FROM landlord_verifications WHERE user_id = ? AND status = 'approved'", [owners[0].id]);
+  if (!v.length) {
+    await db.query(
+      "INSERT INTO landlord_verifications (user_id, doc_type, note, status, reviewed_at) VALUES (?, '등기부등본', '시연용 예시 계정', 'approved', NOW())",
+      [owners[0].id]);
+  }
+  return owners;
+}
+
+async function clearDemo() {
+  const [r] = await db.query(
+    "DELETE l FROM listings l JOIN users u ON u.id = l.owner_id WHERE u.provider = 'demo'");
+  return r.affectedRows;
+}
+
+(async () => {
+  const removed = await clearDemo();
+  console.log(`이전 예시 매물 ${removed}개 삭제`);
+  if (process.argv.includes('--clear')) return;
+
+  const owners = await demoOwners();
+  let made = 0, pendingLeft = 2;
+  for (const a of AREAS) {
+    const [school] = await searchPlaces(a.place, 1);
+    const dong = await geocode(a.dong);
+    if (!school || !dong) { console.log(`! ${a.short}: 위치를 찾지 못해 건너뜀`); continue; }
+    const avg = await areaAvgRent(dong.lawd_cd);
+    const toward = distance(school, dong) > 150 ? bearing(school, dong) : rnd() * Math.PI * 2;
+
+    for (let i = 0; i < PER_AREA; i++) {
+      const t = TYPES[(made + i) % TYPES.length];
+      // 학교에서 동네 방향 ±60°, 350m~1km
+      const theta = toward + (rnd() - 0.5) * (Math.PI * 2 / 3);
+      const p = offset(school, 350 + rnd() * 650, theta);
+      const walk = Math.max(3, Math.round(distance(school, p) / 80));
+      let factor = 0.85 + rnd() * 0.3;
+      if (made === 4) factor = 0.62; // 시세보다 많이 싼 매물 (시세 판정 시연)
+      if (made === 9) factor = 1.4;  // 시세보다 많이 비싼 매물
+      const rent = Math.max(20, Math.round(avg * t.k * factor));
+      const area = Math.round((t.area[0] + rnd() * (t.area[1] - t.area[0])) * 10) / 10;
+      const title = `${a.short} 도보 ${walk}분 ${t.type}`;
+      const description = `${a.place.replace(/ .*$/, '')}까지 걸어서 약 ${walk}분. ${pick(OPTIONS)}, ${pick(EXTRAS)}.\n※ 발표 시연용 예시 매물입니다.`;
+      const owner = owners[(made + i) % owners.length];
+      const [r] = await db.query(
+        `INSERT INTO listings (owner_id, title, address, lat, lng, lawd_cd, deposit, rent, area, room_type, description, contact_public)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [owner.id, title, `${a.dong.replace(/^부산 /, '부산광역시 ')} 일대 (시연용 예시)`,
+          p.lat.toFixed(7), p.lng.toFixed(7), dong.lawd_cd, pick(t.deposits), rent, area, t.type, description, i % 2]);
+      // 마지막 두 지역의 마지막 매물은 '심사 대기'로 남김 (관리자 매물 심사 시연)
+      if (pendingLeft > 0 && i === PER_AREA - 1 && AREAS.indexOf(a) >= AREAS.length - 2) {
+        await db.query("INSERT INTO listing_reviews (listing_id, status) VALUES (?, 'pending')", [r.insertId]);
+        pendingLeft--;
+      }
+    }
+    made += PER_AREA;
+    console.log(`✔ ${a.short} 주변 ${a.dongName}: ${PER_AREA}개 (지역 평균 월세 ${Math.round(avg)}만원)`);
+  }
+  console.log(`완료: 예시 매물 ${made}개 (그중 심사 대기 ${2 - pendingLeft}개)`);
+})()
+  .catch((e) => { console.error('실패:', e.message); process.exitCode = 1; })
+  .finally(() => db.end());

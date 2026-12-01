@@ -8,7 +8,8 @@
  * GET  /api/listings/mine (JWT), GET /api/listings/:id
  * POST/PUT /api/listings (multipart), DELETE /api/listings/:id, POST /api/listings/:id/report
  * GET  /api/ai/comment/:id, GET /api/ai/checklist/:id  (자세한 형식은 docs/api.md)
- * GET  /api/infra?lat&lng&radius  (서버에 없으면 브라우저 카카오 SDK 로 대체)
+ * /api/chats …  세입자↔집주인 채팅 (backend/src/routes/chat.js 주석 참고)
+ * (주변 편의시설: 실제 모드는 MapPage 에서 브라우저 카카오 SDK 로 직접 조회, 아래 getInfra 는 목업 전용)
  *
  * ── 준희 담당 backend 라우트 ──
  * POST /api/auth/:provider { code, redirectUri } → { token, user }   (routes/auth.js)
@@ -60,6 +61,20 @@ async function request(path, { method = 'GET', body, query } = {}) {
   return res.status === 204 ? null : res.json();
 }
 
+// 관리자 서류 보기처럼 JSON 이 아닌 파일을 받을 때 (Authorization 헤더가 필요해서 <img src> 로는 못 씀)
+async function requestBlob(path) {
+  const headers = {};
+  const token = tokenStore.get();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`/api${path}`, { headers });
+  if (!res.ok) {
+    let msg = `요청 실패 (${res.status})`;
+    try { const j = await res.json(); msg = j.error || msg; } catch { /* 본문 없음 */ }
+    throw new ApiError(res.status, msg);
+  }
+  return res.blob();
+}
+
 /** 서버 응답(id, distance) → 화면에서 쓰는 이름(listing_id, distance_m) */
 const toListing = (r) => ({
   ...r,
@@ -83,7 +98,7 @@ export const api = {
 
   // SFR-002 (종환) → SFR-003 지도 핀
   getListings: (params) => (USE_MOCK ? mock.getListings(params) : toListings(request('/listings', { query: params }))),
-  getInfra: (params) => (USE_MOCK ? mock.getInfra(params) : request('/infra', { query: params })),
+  getInfra: (params) => mock.getInfra(params), // 목업 전용
 
   // SFR-002 price_cache → SFR-005 그래프
   getPriceTrend: (params) => (USE_MOCK ? mock.getPriceTrend(params) : request('/prices/trend', { query: params })),
@@ -96,7 +111,47 @@ export const api = {
   reportListing: (id, reason) =>
     USE_MOCK ? mock.reportListing(id, reason) : request(`/listings/${id}/report`, { method: 'POST', body: { reason } }),
 
+  // SFR-014~016 세입자↔집주인 채팅 (3초 폴링)
+  openChat: (listingId) => (USE_MOCK ? mock.openChat(listingId) : request('/chats', { method: 'POST', body: { listingId } })),
+  getChats: () => (USE_MOCK ? mock.getChats() : request('/chats')),
+  getChat: (roomId) => (USE_MOCK ? mock.getChat(roomId) : request(`/chats/${roomId}`)),
+  getUnreadCount: () => (USE_MOCK ? mock.getUnreadCount() : request('/chats/unread')),
+  getMessages: (roomId, after = 0) =>
+    USE_MOCK ? mock.getMessages(roomId, after) : request(`/chats/${roomId}/messages`, { query: { after } }),
+  sendMessage: (roomId, body) =>
+    USE_MOCK ? mock.sendMessage(roomId, body) : request(`/chats/${roomId}/messages`, { method: 'POST', body: { body } }),
+  markRead: (roomId, lastId) =>
+    USE_MOCK ? mock.markRead(roomId, lastId) : request(`/chats/${roomId}/read`, { method: 'POST', body: { lastId } }),
+
   // SFR-007·008 AI 코멘트·체크리스트 (종환 백엔드, Gemini)
+  // 사용자 인증 (집주인) · 관리자
+  getMyVerification: () => (USE_MOCK ? mock.getMyVerification() : request('/verifications/me')),
+  applyVerification: (form) => (USE_MOCK ? mock.applyVerification(form) : request('/verifications', { method: 'POST', body: form })),
+  adminVerifications: (status) => (USE_MOCK ? mock.adminVerifications(status) : request('/admin/verifications', { query: { status } })),
+  adminVerificationDocUrl: (id) => (USE_MOCK ? mock.adminVerificationDocUrl(id)
+    : requestBlob(`/admin/verifications/${id}/doc`).then((b) => URL.createObjectURL(b))),
+  approveVerification: (id) => (USE_MOCK ? mock.approveVerification(id) : request(`/admin/verifications/${id}/approve`, { method: 'POST' })),
+  rejectVerification: (id, reason) => (USE_MOCK ? mock.rejectVerification(id, reason)
+    : request(`/admin/verifications/${id}/reject`, { method: 'POST', body: { reason } })),
+  // 매물 인증 (매물별 등기부등본 등) · 관리자 심사
+  applyListingVerification: (id, form) => (USE_MOCK ? mock.applyListingVerification(id, form)
+    : request(`/listings/${id}/verification`, { method: 'POST', body: form })),
+  adminListingVerifications: (status) => (USE_MOCK ? mock.adminListingVerifications(status)
+    : request('/admin/listing-verifications', { query: { status } })),
+  adminListingVerificationDocUrl: (id) => (USE_MOCK ? mock.adminListingVerificationDocUrl(id)
+    : requestBlob(`/admin/listing-verifications/${id}/doc`).then((b) => URL.createObjectURL(b))),
+  approveListingVerification: (id) => (USE_MOCK ? mock.approveListingVerification(id)
+    : request(`/admin/listing-verifications/${id}/approve`, { method: 'POST' })),
+  rejectListingVerification: (id, reason) => (USE_MOCK ? mock.rejectListingVerification(id, reason)
+    : request(`/admin/listing-verifications/${id}/reject`, { method: 'POST', body: { reason } })),
+  adminListings: (status) => (USE_MOCK ? mock.adminListings(status) : request('/admin/listings', { query: { status } })),
+  approveListing: (id) => (USE_MOCK ? mock.approveListing(id) : request(`/admin/listings/${id}/approve`, { method: 'POST' })),
+  rejectListing: (id, reason) => (USE_MOCK ? mock.rejectListing(id, reason)
+    : request(`/admin/listings/${id}/reject`, { method: 'POST', body: { reason } })),
+  adminReported: () => (USE_MOCK ? mock.adminReported() : request('/admin/reported')),
+  restoreListing: (id) => (USE_MOCK ? mock.restoreListing(id) : request(`/admin/listings/${id}/restore`, { method: 'POST' })),
+  adminDeleteListing: (id) => (USE_MOCK ? mock.adminDeleteListing(id) : request(`/admin/listings/${id}`, { method: 'DELETE' })),
+
   getAiComment: (id) => (USE_MOCK ? mock.getAiComment(id) : request(`/ai/comment/${id}`)),
   getAiChecklist: (id) => (USE_MOCK ? mock.getAiChecklist(id) : request(`/ai/checklist/${id}`)),
 };

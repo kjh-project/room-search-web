@@ -13,3 +13,13 @@ describe('sanitizeLocation (SIR-003: OAuth 코드 등 쿼리는 GA로 보내지 
     expect(sanitizeLocation('not a url')).toBe('');
   });
 });
+
+import { rentBand, distanceBand } from './analytics.js';
+describe('분석용 구간 값', () => {
+  it('월세 구간', () => {
+    expect([25, 30, 45, 59, 80, 'x'].map(rentBand)).toEqual(['~30', '30~40', '40~50', '50~60', '60+', 'unknown']);
+  });
+  it('거리 구간', () => {
+    expect([100, 500, 900, 2000, 2500].map(distanceBand)).toEqual(['~500m', '~500m', '500m~1km', '1~2km', '2km+']);
+  });
+});

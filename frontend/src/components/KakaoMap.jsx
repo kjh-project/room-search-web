@@ -79,11 +79,12 @@ export default function KakaoMap({
       strokeWeight: 2, strokeColor: '#3b6ef5', strokeOpacity: 0.8, strokeStyle: 'dashed',
       fillColor: '#3b6ef5', fillOpacity: 0.07,
     });
-    map.panTo(pos);
-    // 반경에 맞게 줌 레벨 조정
+    // 반경에 맞게 줌 레벨을 먼저 맞추고 중심지로 이동
+    // (예전엔 panTo 직후 setLevel(anchor)가 이동 애니메이션을 끊어서, 화면에 보이던 곳은 가운데로 안 왔음)
     const level = radius <= 500 ? 4 : radius <= 1000 ? 5 : radius <= 2000 ? 6 : 7;
-    map.setLevel(level, { anchor: pos });
-  }, [ready, center.lat, center.lng, radius]);
+    if (map.getLevel() !== level) map.setLevel(level);
+    map.panTo(pos);
+  }, [ready, center.lat, center.lng, center.at, radius]); // at: 같은 중심지를 다시 눌러도 이동
 
   // 3) 매물 가격 라벨 핀
   useEffect(() => {
@@ -139,7 +140,7 @@ export default function KakaoMap({
       const st = INFRA_STYLE[key];
       infraOverlays.current[key] = (infra?.[key] || []).map((p) => {
         const pin = el('div', `infra-pin ${st.cls}`, st.icon);
-        pin.title = `${p.name} (${formatDistance(p.distance_m)})`;
+        pin.title = `${p.label || p.name} (${formatDistance(p.distance_m)})`;
         return new kakao.maps.CustomOverlay({
           position: new kakao.maps.LatLng(p.lat, p.lng),
           content: pin, zIndex: 2,

@@ -96,3 +96,97 @@
 | 동래구 | 26260 | 강서구 | 26440 |
 | 연제구 | 26470 | 수영구 | 26500 |
 | 사상구 | 26530 | 기장군 | 26710 |
+
+## 채팅 (세입자 ↔ 집주인, 로그인 필요)
+
+DB: `schema-chat.sql` 실행 (chat_rooms, chat_messages). 실시간 연결 대신 프론트가 3초마다 새 메시지를 가져옵니다(폴링).
+
+| API | 설명 |
+|---|---|
+| `POST /api/chats` | `{listingId}` → 채팅방 열기(없으면 생성). 본인 매물이면 400 |
+| `GET /api/chats` | 내 채팅방 목록 `[{id, listing, role, other:{id,nickname,role}, lastMessage, lastMessageAt, unread}]` |
+| `GET /api/chats/unread` | `{count}` 전체 안 읽은 메시지 수 (헤더 배지) |
+| `GET /api/chats/:roomId` | 채팅방 정보 (`myLastRead`, `otherLastRead` 포함) |
+| `GET /api/chats/:roomId/messages?after=<id>` | `{messages:[{id, sender_id, body, created_at}], otherLastRead}` — `after` 이후만. 처음엔 최근 50개 |
+| `POST /api/chats/:roomId/messages` | `{body}` (1~1000자) → `201 message`. 사용자당 분당 30개 제한(429) |
+| `POST /api/chats/:roomId/read` | `{lastId}` → 그 메시지까지 읽음 처리 |
+
+- 채팅방 참여자(세입자·집주인)가 아니면 403을 돌려줍니다.
+
+---
+
+## 집주인 인증 · 관리자 (준희)
+
+DB: `schema-verify.sql` 실행 필요 (schema.sql → schema-ai.sql → schema-chat.sql → **schema-verify.sql** 순서).
+관리자 지정: `INSERT INTO admins (user_id) VALUES (<users.id>);`
+
+증빙 서류는 공개 폴더(`uploads`)가 아니라 `backend/private/verifications`에 저장되고, 관리자만 받을 수 있습니다.
+승인·반려하는 순간 서류 파일은 삭제됩니다.
+
+| 메서드 | 경로 | 권한 | 설명 |
+|---|---|---|---|
+| POST | `/api/verifications` | 로그인 | multipart: `doc`(jpg·png·webp·pdf, 10MB), `docType`, `note` → `201 {id, status:'pending'}` · 심사 중/이미 인증이면 409 |
+| GET | `/api/verifications/me` | 로그인 | `{status: none\|pending\|approved\|rejected, docType, rejectReason, createdAt, reviewedAt}` |
+| GET | `/api/admin/verifications?status=pending` | 관리자 | 신청 목록 (닉네임, 서류 종류, 메모, 등록 매물 수) |
+| GET | `/api/admin/verifications/:id/doc` | 관리자 | 서류 파일 (심사 후엔 404) |
+| POST | `/api/admin/verifications/:id/approve` | 관리자 | 승인 · 이미 처리됐으면 409 |
+| POST | `/api/admin/verifications/:id/reject` | 관리자 | `{reason}` 필수 · 반려된 사용자는 다시 신청 가능 |
+| GET | `/api/admin/reported` | 관리자 | 신고된 매물 (`report_count`, `hidden`, 최근 사유 5개) |
+| POST | `/api/admin/listings/:id/restore` | 관리자 | 신고 기록 삭제 → 다시 노출 |
+| DELETE | `/api/admin/listings/:id` | 관리자 | 허위 매물 삭제 (사진 파일도 삭제) |
+
+관리자가 아니면 `/api/admin/*`는 403입니다.
+
+**기존 API 변경 사항**
+- `GET /api/me`: `is_admin`, `verified` 필드 추가
+- `GET /api/listings`, `GET /api/listings/:id`: `owner_verified`(인증 집주인 여부) 추가
+- 신고 3건 이상(`REPORT_HIDE_THRESHOLD`) 매물은 `GET /api/listings`에서 빠지고, `GET /api/listings/:id`는 등록자·관리자가 아니면 404
+- `GET /api/listings/mine`: `hidden` 필드 추가 (내 매물이 숨김 처리됐는지)
+
+---
+
+## 매물 등록 심사 (준희)
+
+- **인증 집주인**(또는 관리자)이 등록·수정한 매물 → 심사 없이 바로 공개 (`review_status: approved`)
+- **미인증 집주인**이 등록·수정한 매물 → **관리자 승인 후에만** 목록·지도에 공개 (`pending`)
+- 집주인 인증이 승인되면 그 사람의 `pending` 매물도 함께 공개 (승인 응답의 `listingsApproved` = 공개된 개수)
+- 목록(`GET /api/listings`)은 인증 집주인 매물을 먼저, 그 안에서 거리순/가격순으로 정렬
+DB: `schema-verify.sql` 의 `listing_reviews` 테이블 (`sudo update` 가 자동 실행). 이 표에 행이 없는 기존 매물은 승인된 것으로 본다.
+
+| 메서드 | 경로 | 권한 | 설명 |
+|---|---|---|---|
+| GET | `/api/admin/listings?status=pending` | 관리자 | 심사 목록 (pending·approved·rejected). 사진, 가격, 지역 평균 월세(`area_avg_rent`), 등록자, 인증 여부 포함 |
+| POST | `/api/admin/listings/:id/approve` | 관리자 | 승인 → 지도에 공개 · 이미 처리됐으면 409 |
+| POST | `/api/admin/listings/:id/reject` | 관리자 | `{reason}` 필수 → 등록자 마이페이지에 사유 표시 |
+
+**기존 API 변경**
+- `POST /api/listings` 응답에 `review_status` (`pending` / 관리자는 `approved`)
+- `PUT /api/listings/:id` 응답에 `review_status` — 수정하면 다시 `pending`
+- `GET /api/listings` : 승인된 매물만
+- `GET /api/listings/:id` : 심사 전·반려 매물은 등록자·관리자만 (그 외 404), `review_status` 포함
+- `GET /api/listings/mine` : `review_status`, `review_reason` 포함
+- 승인 전 매물은 다른 사용자가 찜(404)·문의(400) 불가
+
+## 인증 2단계: 사용자 인증 · 매물 인증 (준희)
+
+| 배지 | 뜻 | 받는 방법 |
+|---|---|---|
+| 👤 사용자 인증 | 관리자가 서류로 확인한 사람 (그 사람의 모든 매물에 표시) | 마이페이지 → 사용자 인증 신청, **또는** 매물 인증을 한 번이라도 승인받음 |
+| 🏠 매물 인증 | 그 매물의 등기부등본 등 소유 서류를 관리자가 확인 | 마이페이지 → 내가 등록한 매물 → 매물 인증 신청 |
+
+- 목록(`GET /api/listings`) 정렬: 매물 인증 → 사용자 인증 → 미인증, 그 안에서 거리순/가격순
+- 목록 인증 필터: `verified=user` (사용자 인증 이상) · `verified=listing` (매물 인증만), 비우면 전체
+- 찜 목록(`GET /api/favorites`)에도 `owner_verified`, `listing_verified` (비교표용)
+- 목록·상세·관리자 매물 심사 응답에 `owner_verified`(사용자 인증), `listing_verified`(매물 인증)
+- `GET /api/listings/mine` 에 `listing_verify_status` (`none`·`pending`·`approved`·`rejected`·`expired`), `listing_verify_reason`
+- 매물 **주소를 바꾸면** 매물 인증은 `expired` (서류가 맞지 않으므로). 사용자 인증 자격은 유지
+- 매물 인증이 승인되면 그 사람은 사용자 인증으로 인정 → 심사 대기 중이던 매물도 함께 공개 (`listingsApproved`)
+- DB: `schema-verify.sql` 의 `listing_verifications` 테이블 (`sudo update` 가 자동 실행)
+
+| 메서드 | 경로 | 권한 | 설명 |
+|---|---|---|---|
+| POST | `/api/listings/:id/verification` | 등록자 | multipart: `doc`(jpg·png·webp·pdf, 10MB), `docType`(등기부등본·건축물대장·기타), `note` → `201 {id, status:'pending'}` · 심사 중/이미 인증이면 409, 남의 매물 403 |
+| GET | `/api/admin/listing-verifications?status=pending` | 관리자 | 매물 인증 신청 목록 (매물 제목·주소·가격, 등록자, `has_doc`) |
+| GET | `/api/admin/listing-verifications/:id/doc` | 관리자 | 서류 파일 (심사 후엔 404) |
+| POST | `/api/admin/listing-verifications/:id/approve` | 관리자 | 승인 → `{ok, status, listingsApproved}` · 서류 파일 삭제 |
+| POST | `/api/admin/listing-verifications/:id/reject` | 관리자 | `{reason}` 필수 · 서류 파일 삭제 |

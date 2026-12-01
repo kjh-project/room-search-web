@@ -21,16 +21,19 @@ export function AuthProvider({ children }) {
     const { token, user: u } = await api.loginWithCode(provider, code, redirectUri);
     tokenStore.set(token);
     setUser(u);
+    api.me().then(setUser).catch(() => {}); // 관리자·인증 여부(is_admin, verified)까지 다시 받아오기
     track('login', { method: provider });
     return u;
   }, []);
+
+  const refreshUser = useCallback(() => api.me().then(setUser).catch(() => {}), []);
 
   const logout = useCallback(() => {
     tokenStore.clear();
     setUser(null);
   }, []);
 
-  return <AuthCtx.Provider value={{ user, ready, completeLogin, logout }}>{children}</AuthCtx.Provider>;
+  return <AuthCtx.Provider value={{ user, ready, completeLogin, logout, refreshUser }}>{children}</AuthCtx.Provider>;
 }
 
 export const useAuth = () => useContext(AuthCtx);

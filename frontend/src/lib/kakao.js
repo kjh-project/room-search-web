@@ -1,3 +1,4 @@
+import { tidyInfra } from './infra.js';
 /**
  * 카카오맵 JS SDK 로더 + 로컬 API(SDK services) 도우미.
  * 카카오 디벨로퍼스 > 플랫폼 > Web 에 http://localhost:5173 과 배포 도메인을 꼭 등록할 것.
@@ -39,21 +40,29 @@ export async function searchInfraWithSdk({ lat, lng, radius }) {
   const kakao = await loadKakao();
   const places = new kakao.maps.services.Places();
   const r = Math.min(radius, 20000); // 카카오 최대 20km
+  // 카카오는 한 번에 15개까지만 주므로 다음 페이지도 이어서 받는다 (최대 3페이지 = 45개, 카카오 상한)
   const one = (code) =>
     new Promise((resolve) => {
+      const all = [];
       places.categorySearch(
         code,
-        (data, status) => {
-          if (status !== kakao.maps.services.Status.OK) return resolve([]);
-          resolve(data.map((p) => ({
-            id: p.id, name: p.place_name, lat: Number(p.y), lng: Number(p.x), distance_m: Number(p.distance),
-          })));
+        (data, status, pagination) => {
+          if (status === kakao.maps.services.Status.OK) {
+            all.push(...data.map((p) => ({
+              id: p.id, name: p.place_name, lat: Number(p.y), lng: Number(p.x), distance_m: Number(p.distance),
+            })));
+          }
+          if (status === kakao.maps.services.Status.OK && pagination?.hasNextPage && pagination.current < 3) {
+            pagination.nextPage();
+          } else {
+            resolve(all);
+          }
         },
-        { location: new kakao.maps.LatLng(lat, lng), radius: r, sort: kakao.maps.services.SortBy.DISTANCE }
+        { location: new kakao.maps.LatLng(lat, lng), radius: r, sort: kakao.maps.services.SortBy.DISTANCE, size: 15 }
       );
     });
   const entries = await Promise.all(Object.entries(INFRA_CATEGORIES).map(async ([k, code]) => [k, await one(code)]));
-  return Object.fromEntries(entries);
+  return tidyInfra(Object.fromEntries(entries), r);
 }
 
 /** 키워드로 중심지 검색 (예: "동의대학교") */

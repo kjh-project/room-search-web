@@ -25,10 +25,16 @@ export function comparePrice(value, avg) {
 }
 
 /** 화면에 띄울 판정 문구: "주변 평균 시세 대비 약 12% 저렴" */
+/** 받침 있으면 '이', 없으면 '가' (보증금이 / 월세가) */
+const subj = (w) => {
+  const c = w.charCodeAt(w.length - 1) - 0xac00;
+  return w + (c >= 0 && c < 11172 && c % 28 ? '이' : '가');
+};
+
 export function verdictText(cmp, label = '월세') {
   if (!cmp) return `${label} 비교 데이터가 부족해요`;
-  if (cmp.direction === 'similar') return `${label}가 주변 평균 시세와 비슷해요`;
-  return `${label}가 주변 평균 시세 대비 약 ${cmp.pct}% ${cmp.direction === 'cheaper' ? '저렴' : '비쌈'}`;
+  if (cmp.direction === 'similar') return `${subj(label)} 주변 평균 시세와 비슷해요`;
+  return `${subj(label)} 주변 평균 시세 대비 약 ${cmp.pct}% ${cmp.direction === 'cheaper' ? '저렴' : '비쌈'}`;
 }
 
 /** 'YYYY-MM' → 'YY.M월' 축 라벨 */

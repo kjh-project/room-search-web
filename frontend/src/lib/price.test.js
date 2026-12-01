@@ -47,3 +47,8 @@ describe('기타', () => {
     expect(Math.round(haversine(35, 129, 35.01, 129))).toBeLessThan(1120);
   });
 });
+
+it('받침 있는 말은 조사 "이" (보증금이)', () => {
+  expect(verdictText({ pct: 57, direction: 'cheaper' }, '보증금')).toBe('보증금이 주변 평균 시세 대비 약 57% 저렴');
+  expect(verdictText({ pct: 3, direction: 'similar' }, '월세')).toBe('월세가 주변 평균 시세와 비슷해요');
+});

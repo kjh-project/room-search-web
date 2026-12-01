@@ -1,6 +1,7 @@
 /** SFR-013 허위 매물 신고 (로그인 사용자, 본인 매물 제외). 같은 매물은 한 번만 신고 가능(서버 409). */
 import { useState } from 'react';
 import { api } from '../api/client.js';
+import { track } from '../lib/analytics.js';
 
 const REASONS = ['실제와 다른 가격', '이미 계약된 매물', '사진·정보가 실제와 다름', '기타'];
 
@@ -15,6 +16,7 @@ export default function ReportBox({ listingId }) {
     try {
       await api.reportListing(listingId, `${reason}${detail.trim() ? ` - ${detail.trim()}` : ''}`.slice(0, 200));
       setState('done');
+      track('report_listing', { reason }); // 사유 분류만 (상세 내용은 보내지 않음)
     } catch (e) {
       setState(e.status === 409 ? '이미 신고한 매물이에요.' : e.message);
     }

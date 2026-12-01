@@ -6,9 +6,8 @@
  * - 개인정보 보호 (SIR-003): 주소창의 쿼리스트링(?code=… OAuth 인가 코드 등)은 GA 로 보내지 않고,
  *   이벤트 파라미터에도 닉네임·이메일 같은 개인 정보는 넣지 않는다.
  *
- * 수집 이벤트 (계획서 기준)
- *   page_view, login, view_listing, change_radius, toggle_layer, add_favorite,
- *   change_price_period, search_center, view_ai_comment*, submit_listing*   (* 해당 화면이 생기면 track 호출만 추가)
+ * 수집 이벤트 전체 목록과 파라미터·GA4 맞춤 측정기준 설정법은 docs/analytics.md 참고.
+ * 금액·거리는 정확한 값 대신 구간(rentBand·distanceBand)으로 보내 리포트에서 묶어 보기 쉽게 한다.
  */
 const MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID || '';
 const DEBUG = import.meta.env.DEV; // 개발 중에는 GA4 DebugView 에 표시 + 콘솔 로그
@@ -65,4 +64,23 @@ export function track(eventName, params = {}) {
   if (!enabled) return;
   window.gtag('event', eventName, params);
   if (DEBUG) console.debug('[GA4]', eventName, params);
+}
+
+/* ---------- 분석용 구간 값: 정확한 금액·거리 대신 구간으로 보내 리포트에서 묶어 보기 쉽게 ---------- */
+export function rentBand(rent) {
+  const r = Number(rent);
+  if (!Number.isFinite(r)) return 'unknown';
+  if (r < 30) return '~30';
+  if (r < 40) return '30~40';
+  if (r < 50) return '40~50';
+  if (r < 60) return '50~60';
+  return '60+';
+}
+export function distanceBand(m) {
+  const d = Number(m);
+  if (!Number.isFinite(d)) return 'unknown';
+  if (d <= 500) return '~500m';
+  if (d <= 1000) return '500m~1km';
+  if (d <= 2000) return '1~2km';
+  return '2km+';
 }

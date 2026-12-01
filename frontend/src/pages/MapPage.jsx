@@ -1,36 +1,34 @@
 /**
  * 메인 지도 화면: 중심지 검색·반경·필터(SFR-004 UI) + 지도(SFR-005·006) + 매물 상세/시세(SFR-009·010)
- * + AI 코멘트·체크리스트(SFR-007·008) + 허위 매물 신고(SFR-013)
+ * + AI 코멘트·체크리스트(SFR-007·008) + 허위 매물 신고(SFR-013) + 집주인 문의 채팅(SFR-014)
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, USE_MOCK } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import KakaoMap from '../components/KakaoMap.jsx';
 import LayerToggle from '../components/LayerToggle.jsx';
 import PricePanel from '../components/PricePanel.jsx';
 import AiPanel from '../components/AiPanel.jsx';
+import VerifyBadges, { verifyHint } from '../components/VerifyBadges.jsx';
 import ReportBox from '../components/ReportBox.jsx';
-import { track } from '../lib/analytics.js';
+import { distanceBand, rentBand, track } from '../lib/analytics.js';
 import { formatDistance } from '../lib/geo.js';
 import { searchInfraWithSdk, searchKeyword } from '../lib/kakao.js';
+import InfraChart from '../components/charts/InfraChart.jsx';
+import { BUSAN_CENTERS, DEFAULT_CENTER } from '../lib/busan.js';
+import { addPlace, loadPlaces, removePlace, savePlaces, LABEL_MAX } from '../lib/myPlaces.js';
+import { shareListing, sharedListingId } from '../lib/share.js';
+import { haversine } from '../lib/geo.js';
 import { pushRecent } from '../lib/recent.js';
 
 const RADII = [500, 1000, 2000, 3000];
-const DEFAULT_CENTER = {
-  lat: Number(import.meta.env.VITE_DEFAULT_LAT) || 35.1446,
-  lng: Number(import.meta.env.VITE_DEFAULT_LNG) || 129.0343,
-  name: '동의대학교',
-};
 
-async function fetchInfra(params) {
-  try {
-    return await api.getInfra(params);
-  } catch (e) {
-    if (USE_MOCK) throw e;
-    // 서버 /api/infra 미구현·장애 시 브라우저 SDK 로 대체
-    return searchInfraWithSdk(params);
-  }
+// 주변 편의시설은 브라우저 카카오 SDK 로 바로 조회 (서버에 /api/infra 없음). 목업 모드만 mock 데이터 사용
+const DEFAULT_FILTERS = { maxRent: '', maxDeposit: '', roomType: '', sort: 'distance', verified: '' };
+
+function fetchInfra(params) {
+  return USE_MOCK ? api.getInfra(params) : searchInfraWithSdk(params);
 }
 
 export default function MapPage() {
@@ -38,7 +36,7 @@ export default function MapPage() {
   const navigate = useNavigate();
   const [center, setCenter] = useState(DEFAULT_CENTER);
   const [radius, setRadius] = useState(1000);
-  const [filters, setFilters] = useState({ maxRent: '', maxDeposit: '', roomType: '', sort: 'distance' });
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [listings, setListings] = useState([]);
   const [infra, setInfra] = useState({ subway: [], convenience: [], mart: [] });
   const [layers, setLayers] = useState({ listing: true, subway: true, convenience: true, mart: true });
@@ -49,8 +47,29 @@ export default function MapPage() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [msg, setMsg] = useState(null);
-  const radiusRef = useRef(radius);
-  radiusRef.current = radius;
+  // 내 바로가기 (직장·알바·본가 등): 사용자별로 이 브라우저에 저장
+  const [myPlaces, setMyPlaces] = useState(() => loadPlaces(user?.id));
+  const [adding, setAdding] = useState(null); // null | { label, error }
+  useEffect(() => { setMyPlaces(loadPlaces(user?.id)); setAdding(null); }, [user?.id]);
+  const isPreset = BUSAN_CENTERS.some((p) => p.name === center.name) || myPlaces.some((p) => p.name === center.name && p.lat === center.lat);
+  const startAdd = () => setAdding({ label: isPreset ? '' : center.name.slice(0, LABEL_MAX), error: null });
+  const saveAdd = (e) => {
+    e.preventDefault();
+    const r = addPlace(myPlaces, { label: adding.label, name: center.name, lat: center.lat, lng: center.lng });
+    if (r.error) return setAdding({ ...adding, error: r.error });
+    setMyPlaces(r.list); savePlaces(user?.id, r.list); setAdding(null);
+    track('add_my_place', { count: r.list.length }); // 장소 이름은 보내지 않음
+  };
+  const delPlace = (p) => {
+    const list = removePlace(myPlaces, p.id);
+    setMyPlaces(list); savePlaces(user?.id, list);
+    track('remove_my_place', { count: list.length });
+  };
+  const pickMyPlace = (p) => {
+    setDetail(null); setResults([]); setQuery('');
+    setCenter({ lat: p.lat, lng: p.lng, name: p.name, at: Date.now() });
+    track('pick_center', { center: 'my_place' });
+  };
 
   // 매물 조회 (중심·반경·필터 변경 시)
   useEffect(() => {
@@ -65,6 +84,28 @@ export default function MapPage() {
   useEffect(() => {
     fetchInfra({ lat: center.lat, lng: center.lng, radius }).then(setInfra).catch(() => {});
   }, [center.lat, center.lng, radius]);
+
+  // 필터 사용 기록 (입력 중 매번 보내지 않도록 1초 뒤 한 번). 금액은 구간으로만 보냄
+  const lastFilterSent = useRef(JSON.stringify(DEFAULT_FILTERS));
+  useEffect(() => {
+    const key = JSON.stringify(filters);
+    if (key === lastFilterSent.current) return undefined; // 처음 화면·같은 값이면 보내지 않음
+    const t = setTimeout(() => {
+      lastFilterSent.current = key;
+      track('apply_filter', {
+        room_type: filters.roomType || 'all', sort: filters.sort,
+        max_rent_band: filters.maxRent ? rentBand(filters.maxRent) : 'none',
+        has_max_deposit: filters.maxDeposit ? 'yes' : 'no', verified: filters.verified || 'all',
+      });
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [filters]);
+
+  // 휴대폰(좁은 화면)에서는 상세가 지도 아래에 열리므로, 열리면 상세 위치로 스크롤
+  const detailRef = useRef(null);
+  useEffect(() => {
+    if (detail && window.innerWidth <= 760) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [detail]);
 
   // 상세 정보(설명·사진·등록자) 불러오기
   useEffect(() => {
@@ -81,22 +122,53 @@ export default function MapPage() {
     api.getFavorites().then((rows) => setFavIds(new Set(rows.map((r) => r.listing_id)))).catch(() => {});
   }, [user]);
 
-  // 지도 이동이 끝나면(디바운스) 그 위치 기준으로 인프라 재조회
-  const onMapIdle = useCallback((c) => {
-    fetchInfra({ lat: c.lat, lng: c.lng, radius: radiusRef.current }).then(setInfra).catch(() => {});
-  }, []);
+  // 인프라는 항상 '중심지 + 반경 원' 기준으로만 조회한다.
+  // (예전에는 지도를 끌 때마다 화면 중앙 기준으로 다시 찾아서, 같은 반경인데도 개수가 달라졌음)
 
   const onSelectListing = useCallback((l) => setSelectedId(l ? l.listing_id : null), []);
   const openDetail = useCallback((l) => {
     setSelectedId(l.listing_id);
     setDetail(l);
     pushRecent(l);
-    track('view_listing', { listing_id: l.listing_id });
+    track('view_listing', {
+      listing_id: l.listing_id, room_type: l.room_type, rent_band: rentBand(l.rent),
+      distance_band: distanceBand(l.distance_m), owner_verified: l.listing_verified ? 'listing' : l.owner_verified ? 'user' : 'no',
+    });
   }, []);
+
+  // 공유 링크(?listing=번호)로 들어오면 그 매물 위치를 중심지로 하고 상세를 바로 연다
+  const location = useLocation();
+  useEffect(() => {
+    const id = sharedListingId(location.search);
+    if (!id) return;
+    let alive = true;
+    api.getListing(id)
+      .then((r) => {
+        if (!alive) return;
+        setCenter({ lat: Number(r.lat), lng: Number(r.lng), name: r.title, at: Date.now() });
+        openDetail({ ...r, distance_m: 0 });
+        track('open_shared_listing', { result: 'ok' });
+      })
+      .catch(() => {
+        if (!alive) return;
+        setMsg('공유받은 매물을 찾을 수 없어요. 삭제됐거나 아직 공개되지 않은 매물이에요.');
+        track('open_shared_listing', { result: 'not_found' });
+      })
+      .finally(() => alive && navigate('/', { replace: true })); // 주소창의 ?listing= 정리
+    return () => { alive = false; };
+  }, [location.search]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [shared, setShared] = useState(null); // 'copy' | 'share' — 버튼에 잠깐 표시
+  const share = async (l) => {
+    const how = await shareListing({ id: l.listing_id, title: l.title });
+    if (how === 'cancel') return;
+    setShared(how); setTimeout(() => setShared(null), 2000);
+    track('share_listing', { method: how });
+  };
 
   const changeRadius = (r) => {
     setRadius(r);
-    track('change_radius', { radius: r });
+    track('change_radius', { radius: r, center: center.name });
   };
 
   const doSearch = async (e) => {
@@ -112,6 +184,20 @@ export default function MapPage() {
     }
   };
 
+  // 부산 대학교·생활권 바로가기: 실제 모드는 카카오 장소 검색 좌표를 우선 사용 (기본 좌표와 3km 이상 차이 나면 무시)
+  const pickCenter = async (p) => {
+    setDetail(null); setResults([]); setQuery('');
+    let c = { lat: p.lat, lng: p.lng, name: p.name };
+    if (!USE_MOCK) {
+      try {
+        const [r] = await searchKeyword(p.name);
+        if (r && haversine(r.lat, r.lng, p.lat, p.lng) < 3000) c = { lat: r.lat, lng: r.lng, name: p.name };
+      } catch { /* SDK 실패 시 기본 좌표 사용 */ }
+    }
+    setCenter({ ...c, at: Date.now() });
+    track('pick_center', { center: p.short });
+  };
+
   const toggleFav = async (l) => {
     if (!user) return navigate('/login');
     const has = favIds.has(l.listing_id);
@@ -120,10 +206,22 @@ export default function MapPage() {
     setFavIds(next); // 낙관적 업데이트
     try {
       has ? await api.removeFavorite(l.listing_id) : await api.addFavorite(l.listing_id);
-      if (!has) track('add_favorite', { listing_id: l.listing_id });
+      track(has ? 'remove_favorite' : 'add_favorite', { listing_id: l.listing_id, room_type: l.room_type, rent_band: rentBand(l.rent) });
     } catch (e) {
       setFavIds(favIds); // 실패 시 되돌림
       setMsg(`찜 처리 실패: ${e.message}`);
+    }
+  };
+
+  // SFR-014 매물 문의 → 채팅방 열기(이미 있으면 그 방으로)
+  const startChat = async (l) => {
+    if (!user) return navigate('/login');
+    try {
+      const room = await api.openChat(l.listing_id);
+      track('start_chat', { listing_id: l.listing_id });
+      navigate(`/chats/${room.id}`);
+    } catch (e) {
+      setMsg(`채팅을 시작하지 못했어요: ${e.message}`);
     }
   };
 
@@ -147,12 +245,46 @@ export default function MapPage() {
           <ul className="search-results">
             {results.map((r) => (
               <li key={`${r.lat},${r.lng}`}>
-                <button onClick={() => { setCenter(r); setResults([]); setQuery(r.name); setDetail(null); }}>
+                <button onClick={() => { setCenter({ ...r, at: Date.now() }); setResults([]); setQuery(r.name); setDetail(null); }}>
                   <strong>{r.name}</strong><span className="muted">{r.address}</span>
                 </button>
               </li>
             ))}
           </ul>
+        )}
+        <div className="quick-centers" aria-label="부산 중심지 바로가기">
+          {BUSAN_CENTERS.map((p) => (
+            <button key={p.name} type="button" title={`${p.name} (${p.gu})`}
+              className={center.name === p.name ? 'on' : ''} onClick={() => pickCenter(p)}>
+              {p.kind === '생활권' ? '🏙️' : '🎓'} {p.short}
+            </button>
+          ))}
+          {myPlaces.map((p) => (
+            <span key={p.id} className={`my-place${center.name === p.name && center.lat === p.lat ? ' on' : ''}`}>
+              <button type="button" title={p.name} onClick={() => pickMyPlace(p)}>⭐ {p.label}</button>
+              <button type="button" className="del" aria-label={`${p.label} 바로가기 삭제`} onClick={() => delPlace(p)}>×</button>
+            </span>
+          ))}
+          <button type="button" className="add" onClick={() => (adding ? setAdding(null) : startAdd())}
+            aria-expanded={!!adding}>{adding ? '닫기' : '+ 추가'}</button>
+        </div>
+        {adding && (
+          isPreset ? (
+            <p className="add-place-hint">
+              {myPlaces.some((p) => p.name === center.name && p.lat === center.lat)
+                ? '지금 중심지는 이미 ⭐ 바로가기에 저장돼 있어요. '
+                : ''}
+              위 검색창에서 직장·알바·본가 같은 장소를 검색해 중심지로 정한 뒤 <b>+ 추가</b>를 누르면 바로가기로 저장돼요.
+            </p>
+          ) : (
+            <form className="add-place" onSubmit={saveAdd}>
+              <span className="muted">📍 {center.name}</span>
+              <input value={adding.label} maxLength={LABEL_MAX} autoFocus placeholder="이름 (예: 알바)"
+                onChange={(e) => setAdding({ label: e.target.value, error: null })} />
+              <button className="btn small">저장</button>
+              {adding.error && <p className="error">{adding.error}</p>}
+            </form>
+          )
         )}
         <div className="center-label">📍 중심지: <strong>{center.name}</strong></div>
 
@@ -183,14 +315,24 @@ export default function MapPage() {
               <option value="distance">거리순</option><option value="price">가격순</option>
             </select>
           </label>
+          <label className="span2">인증
+            <select value={filters.verified} onChange={(e) => setFilters({ ...filters, verified: e.target.value })}>
+              <option value="">전체 매물</option>
+              <option value="user">인증 매물만 (사용자 인증 이상)</option>
+              <option value="listing">매물 인증만 (등기부등본 확인)</option>
+            </select>
+          </label>
         </div>
 
         {msg && <p className="error" onClick={() => setMsg(null)}>{msg}</p>}
 
         {detail ? (
-          <div className="detail">
+          <div className="detail" ref={detailRef}>
             <button className="link" onClick={() => setDetail(null)}>← 목록으로</button>
             <h2>{detail.title}</h2>
+            <VerifyBadges listing={full || detail} />
+            <span className={(full || detail).listing_verified || (full || detail).owner_verified ? 'verify-hint' : 'unverified'}>
+              {verifyHint(full || detail)}</span>
             <p className="muted">{detail.address}</p>
             <div className="kv">
               <span>보증금/월세</span><strong>{detail.deposit.toLocaleString()} / {detail.rent}만원</strong>
@@ -206,15 +348,22 @@ export default function MapPage() {
               {user && full && full.owner_id === user.id && (
                 <Link className="btn outline" to={`/listings/${detail.listing_id}/edit`}>내 매물 수정</Link>
               )}
+              {(!user || (full && full.owner_id !== user.id)) && (
+                <button className="btn outline" onClick={() => startChat(detail)}>💬 집주인에게 문의하기</button>
+              )}
+              <button className="btn outline" onClick={() => share(detail)} aria-live="polite">
+                {shared === 'copy' ? '✓ 링크 복사됨' : shared === 'share' ? '✓ 공유했어요' : '🔗 링크 공유'}
+              </button>
             </div>
 
             <section className="infra-summary">
               <h3>주변 생활 인프라 <span className="muted">(반경 {formatDistance(radius)})</span></h3>
               <ul>
-                <li>🚇 지하철역 {counts.subway}곳 {nearest('subway') && `· 가장 가까운 곳 ${nearest('subway').name}`}</li>
-                <li>🏪 편의점 {counts.convenience}곳</li>
+                <li>🚇 지하철역 {counts.subway}곳 {nearest('subway') && `· 가장 가까운 곳 ${nearest('subway').label || nearest('subway').name} (${formatDistance(nearest('subway').distance_m)})`}</li>
+                <li>🏪 편의점 {counts.convenience >= 45 ? '45곳 이상' : `${counts.convenience}곳`}</li>
                 <li>🛒 대형마트 {counts.mart}곳 {nearest('mart') && `· ${nearest('mart').name}`}</li>
               </ul>
+              <InfraChart infra={infra} />
             </section>
 
             <PricePanel listing={detail} />
@@ -230,6 +379,7 @@ export default function MapPage() {
               <li key={l.listing_id} className={selectedId === l.listing_id ? 'sel' : ''}>
                 <button onClick={() => openDetail(l)}>
                   <strong>{l.deposit.toLocaleString()}/{l.rent}</strong> <span>{l.title}</span>
+                  <VerifyBadges listing={l} small />
                   <span className="muted">{l.room_type} · {l.area}㎡ · {formatDistance(l.distance_m)}</span>
                 </button>
               </li>
@@ -249,7 +399,6 @@ export default function MapPage() {
           selectedId={selectedId}
           onSelectListing={onSelectListing}
           onOpenDetail={openDetail}
-          onMapIdle={onMapIdle}
         />
       </section>
     </main>

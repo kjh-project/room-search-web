@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import { track } from '../lib/analytics.js';
 import { useAuth } from '../auth/AuthContext.jsx';
+import { BadgeIcon, ListingBadge, UserBadge } from './VerifyBadges.jsx';
 
 const DOC_KINDS = ['등기부등본', '재산세 고지서', '임대사업자 등록증', '기타'];
 const MAX_MB = 10;
@@ -57,13 +58,13 @@ export default function VerifyPanel({ onChange }) {
   return (
     <section className="verify-panel">
       <p className="muted">
-        사용자 인증을 받으면 내 매물 전체에 <span className="verified-badge">👤 사용자 인증</span> 표시가 붙고, 새 매물은 심사 없이 바로 공개돼요.
-        매물마다 등기부등본을 올려 <span className="verified-badge listing">🏠 매물 인증</span>을 받으면(내가 등록한 매물 탭) 사용자 인증도 함께 인정돼요.
+        사용자 인증을 받으면 내 매물 전체에 <UserBadge /> 표시가 붙고, 새 매물은 심사 없이 바로 공개돼요.
+        매물마다 등기부등본을 올려 <ListingBadge />을 받으면(내가 등록한 매물 탭) 사용자 인증도 함께 인정돼요.
         올린 서류는 관리자만 볼 수 있고, 심사가 끝나면 바로 삭제돼요.
       </p>
 
       {state.status === 'approved' && (
-        <p className="notice">👤 사용자 인증을 받았어요. ({fmt(state.reviewedAt)} 승인)</p>
+        <p className="notice"><BadgeIcon kind="user" /> 사용자 인증을 받았어요. ({fmt(state.reviewedAt)} 승인)</p>
       )}
       {state.status === 'pending' && (
         <p className="notice">⏳ 심사 중이에요. ({fmt(state.createdAt)} 신청 · {state.docType}) 관리자가 확인하면 결과가 여기에 표시돼요.</p>
@@ -73,7 +74,7 @@ export default function VerifyPanel({ onChange }) {
       )}
 
       {user?.verified && state.status !== 'approved' && (
-        <p className="notice">👤 매물 인증을 승인받아 사용자 인증이 인정됐어요. 따로 신청하지 않아도 돼요.</p>
+        <p className="notice"><BadgeIcon kind="user" /> 매물 인증을 승인받아 사용자 인증이 인정됐어요. 따로 신청하지 않아도 돼요.</p>
       )}
       {(state.status === 'none' || state.status === 'rejected') && !user?.verified && (
         <form className="verify-form" onSubmit={submit}>

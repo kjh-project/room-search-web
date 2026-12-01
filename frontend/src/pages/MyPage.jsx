@@ -6,6 +6,7 @@ import { useAuth } from '../auth/AuthContext.jsx';
 import { getRecent } from '../lib/recent.js';
 import VerifyPanel, { checkDoc } from '../components/VerifyPanel.jsx';
 import { track } from '../lib/analytics.js';
+import { ListingBadge, UserBadge } from '../components/VerifyBadges.jsx';
 
 const LISTING_DOC_KINDS = ['등기부등본', '건축물대장', '기타'];
 
@@ -35,7 +36,7 @@ function ListingVerifyForm({ listing, onDone, onCancel }) {
   };
   return (
     <form className="verify-form listing-verify-form" onSubmit={submit}>
-      <p className="muted">이 매물 주소의 소유자가 나라는 걸 보여주는 서류를 올려주세요. 관리자가 확인하면 매물에 <b>🏠 매물 인증</b>이 붙고, 내 계정에도 <b>👤 사용자 인증</b>이 붙어요.</p>
+      <p className="muted">이 매물 주소의 소유자가 나라는 걸 보여주는 서류를 올려주세요. 관리자가 확인하면 매물에 <ListingBadge small />이 붙고, 내 계정에도 <UserBadge small />이 붙어요.</p>
       <label>서류 종류
         <select value={docType} onChange={(e) => setDocType(e.target.value)}>
           {LISTING_DOC_KINDS.map((k) => <option key={k}>{k}</option>)}
@@ -58,7 +59,7 @@ function ListingVerifyForm({ listing, onDone, onCancel }) {
 }
 
 const LV_TAG = {
-  approved: <span className="verified-badge small listing">🏠 매물 인증됨</span>,
+  approved: <ListingBadge small text="매물 인증됨" />,
   pending: <span className="tag warn">⏳ 매물 인증 심사 중</span>,
   expired: <span className="tag">주소가 바뀌어 매물 인증이 만료됐어요 · 다시 신청할 수 있어요</span>,
 };

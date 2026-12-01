@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
+import { BadgeIcon } from '../components/VerifyBadges.jsx';
 import { track } from '../lib/analytics.js';
 
 const ROOM_TYPES = ['원룸', '투룸', '오피스텔', '기타'];
@@ -146,7 +147,7 @@ export default function ListingFormPage() {
         <h1>{isEdit ? '매물 수정' : '매물 등록'}</h1>
         <p className="muted">주소를 입력하면 지도 위치와 지역 시세가 자동으로 연결돼요.</p>
         {user?.verified
-          ? <p className="notice">👤 사용자 인증을 받아서 {isEdit ? '수정 내용이' : '매물이'} 심사 없이 바로 지도에 공개돼요.</p>
+          ? <p className="notice"><BadgeIcon kind="user" /> 사용자 인증을 받아서 {isEdit ? '수정 내용이' : '매물이'} 심사 없이 바로 지도에 공개돼요.</p>
           : !user?.is_admin && (
             <p className="notice">
               ⏳ 인증 전에는 관리자 심사를 거쳐 공개돼요. 사용자 인증을 받거나 매물 등록 후 등기부등본으로 매물 인증을 받으면 심사 없이 바로 공개되고, 목록 위쪽에 인증 배지와 함께 보여요.{' '}

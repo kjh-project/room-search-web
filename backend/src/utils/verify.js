@@ -4,10 +4,23 @@ const db = require('../db');
 // 신고가 이 수 이상 쌓인 매물은 목록·상세에서 숨긴다 (관리자가 복구 가능)
 const REPORT_HIDE_THRESHOLD = 3;
 
-// SELECT 절에 넣는 "매물 주인이 인증 집주인인가" 서브쿼리. listings 별칭을 받는다.
+// ---- 인증 2단계 ----
+// 사용자 인증: 사용자 인증 신청이 승인됐거나, 매물 인증을 한 번이라도 승인받은 사람
+// 매물 인증: 그 매물의 등기부등본 등이 승인된 매물 (주소를 바꾸면 expired)
+const userVerifiedCond = (userCol) =>
+  `(EXISTS (SELECT 1 FROM landlord_verifications v WHERE v.user_id = ${userCol} AND v.status = 'approved')
+    OR EXISTS (SELECT 1 FROM listing_verifications lv WHERE lv.user_id = ${userCol} AND lv.status IN ('approved', 'expired')))`;
+
+// SELECT 절용: 매물 주인이 사용자 인증을 받았는가 + 이 매물이 매물 인증을 받았는가
 const ownerVerifiedSql = (alias = 'listings') =>
-  `EXISTS (SELECT 1 FROM landlord_verifications v
-           WHERE v.user_id = ${alias}.owner_id AND v.status = 'approved') AS owner_verified`;
+  `${userVerifiedCond(`${alias}.owner_id`)} AS owner_verified,
+   EXISTS (SELECT 1 FROM listing_verifications lv2
+           WHERE lv2.listing_id = ${alias}.id AND lv2.status = 'approved') AS listing_verified`;
+
+// SELECT 절용 (내 매물): 가장 최근 매물 인증 신청 상태·반려 사유
+const listingVerifyColsSql = (alias = 'listings') =>
+  `(SELECT lv.status FROM listing_verifications lv WHERE lv.listing_id = ${alias}.id ORDER BY lv.id DESC LIMIT 1) AS listing_verify_status,
+   (SELECT lv.reject_reason FROM listing_verifications lv WHERE lv.listing_id = ${alias}.id ORDER BY lv.id DESC LIMIT 1) AS listing_verify_reason`;
 
 async function isAdmin(userId) {
   if (!userId) return false;
@@ -16,9 +29,14 @@ async function isAdmin(userId) {
 }
 
 async function isVerified(userId) {
-  const [rows] = await db.query(
-    "SELECT 1 FROM landlord_verifications WHERE user_id = ? AND status = 'approved' LIMIT 1", [userId]);
-  return rows.length > 0;
+  if (!userId) return false;
+  const [rows] = await db.query(`SELECT ${userVerifiedCond('?')} AS ok`, [userId, userId]);
+  return !!rows[0].ok;
+}
+
+/** 주소가 바뀐 매물은 매물 인증을 만료 (사용자 인증 자격은 유지) */
+async function expireListingVerification(listingId) {
+  await db.query("UPDATE listing_verifications SET status = 'expired' WHERE listing_id = ? AND status = 'approved'", [listingId]);
 }
 
 // ---- 매물 등록 심사 ----
@@ -51,6 +69,6 @@ async function submitForReview(listingId, userId) {
 }
 
 module.exports = {
-  REPORT_HIDE_THRESHOLD, ownerVerifiedSql, isAdmin, isVerified,
+  REPORT_HIDE_THRESHOLD, ownerVerifiedSql, listingVerifyColsSql, isAdmin, isVerified, expireListingVerification,
   approvedSql, reviewColsSql, reviewStatus, submitForReview,
 };

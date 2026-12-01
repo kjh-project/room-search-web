@@ -181,6 +181,10 @@ h3 { font-size: 15px; margin: 16px 0 6px; } h4 { font-size: 13px; margin: 14px 0
 .verified-badge { display: inline-block; font-size: 12px; font-weight: 700; color: #0b7a4b; background: #e6f7ef; border: 1px solid #b7e4cc; border-radius: 99px; padding: 1px 8px; }
 .verified-badge.small { font-size: 11px; padding: 0 6px; align-self: flex-start; width: fit-content; }
 .unverified { display: block; font-size: 12px; color: #8a6d00; margin-top: 2px; }
+.verified-badge.listing { color: #8a4b00; background: #fff4e0; border-color: #f3d19a; }
+.badges { display: inline-flex; flex-wrap: wrap; gap: 4px; align-self: flex-start; }
+.verify-hint { display: block; font-size: 12px; color: #0b7a4b; margin-top: 2px; }
+.listing-verify-form { margin-top: 8px; padding: 10px; border: 1px dashed var(--line); border-radius: 8px; }
 .tag { display: inline-block; font-size: 11px; background: #eef3ff; color: var(--blue); border-radius: 99px; padding: 1px 8px; margin-left: 4px; }
 .tag.danger { background: #fff0f0; color: #c92a2a; }
 .verify-panel { max-width: 560px; }

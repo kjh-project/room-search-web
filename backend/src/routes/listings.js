@@ -9,7 +9,8 @@ const { rentWarning } = require('../utils/priceCheck');
 const { removeUploadedFile, removeUploadedReq } = require('../utils/files');
 const optionalAuth = require('../middleware/optionalAuth');
 const {
-  REPORT_HIDE_THRESHOLD, ownerVerifiedSql, isAdmin, approvedSql, reviewColsSql, submitForReview,
+  REPORT_HIDE_THRESHOLD, ownerVerifiedSql, listingVerifyColsSql, isAdmin, approvedSql, reviewColsSql, submitForReview,
+  expireListingVerification,
 } = require('../utils/verify');
 
 const router = express.Router();
@@ -61,8 +62,8 @@ router.get('/', async (req, res) => {
     if (roomType)   { where.push('room_type = ?'); params.push(roomType); }
     params.push(Number(radius)); // HAVING
 
-    // 인증 집주인 매물을 항상 위로, 그 안에서 거리순/가격순
-    const orderBy = 'owner_verified DESC, ' + (sort === 'price' ? 'rent ASC, deposit ASC' : 'distance ASC');
+    // 매물 인증 → 사용자 인증 → 미인증 순으로 위에, 그 안에서 거리순/가격순
+    const orderBy = 'listing_verified DESC, owner_verified DESC, ' + (sort === 'price' ? 'rent ASC, deposit ASC' : 'distance ASC');
     const sql = `
       SELECT id, title, address, lat, lng, lawd_cd, deposit, rent, area, room_type, image_path,
              ${ownerVerifiedSql()},
@@ -75,7 +76,9 @@ router.get('/', async (req, res) => {
       ORDER BY ${orderBy}
       LIMIT 200`;
     const [rows] = await db.query(sql, params);
-    res.json(rows.map((r) => ({ ...r, distance: Math.round(r.distance), owner_verified: !!r.owner_verified })));
+    res.json(rows.map((r) => ({
+      ...r, distance: Math.round(r.distance), owner_verified: !!r.owner_verified, listing_verified: !!r.listing_verified,
+    })));
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: '매물 조회 중 오류가 발생했습니다.' });
@@ -85,9 +88,12 @@ router.get('/', async (req, res) => {
 // ---- GET /api/listings/mine : 내 매물 목록 (SFR-013) ---- (/:id 보다 먼저 선언)
 router.get('/mine', auth, async (req, res) => {
   const [rows] = await db.query(
-    `SELECT *, ${reviewColsSql()} FROM listings WHERE owner_id = ? ORDER BY created_at DESC`, [req.user.id]);
+    `SELECT *, ${reviewColsSql()}, ${ownerVerifiedSql()}, ${listingVerifyColsSql()}
+     FROM listings WHERE owner_id = ? ORDER BY created_at DESC`, [req.user.id]);
   res.json(rows.map((l) => ({
     ...l, hidden: l.report_count >= REPORT_HIDE_THRESHOLD, review_status: l.review_status || 'approved',
+    owner_verified: !!l.owner_verified, listing_verified: !!l.listing_verified,
+    listing_verify_status: l.listing_verify_status || 'none',
   })));
 });
 
@@ -106,7 +112,7 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
         error: hidden ? '신고가 누적되어 숨겨진 매물입니다.' : '관리자 심사 중인 매물입니다.',
       });
     }
-    res.json({ ...l, owner_verified: !!l.owner_verified, hidden, review_status });
+    res.json({ ...l, owner_verified: !!l.owner_verified, listing_verified: !!l.listing_verified, hidden, review_status });
   } catch (e) {
     next(e);
   }
@@ -180,6 +186,7 @@ router.put('/:id', auth, upload.single('image'), async (req, res) => {
 
     const b = req.body;
     const sets = [], vals = [];
+    let addressChanged = false;
     for (const k of ['title', 'description', 'room_type']) {
       if (b[k] !== undefined) { sets.push(`${k} = ?`); vals.push(b[k]); }
     }
@@ -195,6 +202,7 @@ router.put('/:id', auth, upload.single('image'), async (req, res) => {
       }
       sets.push('address = ?', 'lat = ?', 'lng = ?', 'lawd_cd = ?');
       vals.push(b.address, geo.lat, geo.lng, geo.lawd_cd);
+      addressChanged = true;
     }
     if (req.file) { sets.push('image_path = ?'); vals.push('/uploads/' + req.file.filename); }
     if (!sets.length) return res.status(400).json({ error: '수정할 내용이 없습니다.' });
@@ -203,6 +211,7 @@ router.put('/:id', auth, upload.single('image'), async (req, res) => {
     await db.query(`UPDATE listings SET ${sets.join(', ')} WHERE id = ?`, [...vals, cur.id]);
     updated = true;
     if (req.file) await removeUploadedFile(oldImage); // 이미지를 바꿨으면 예전 파일 삭제
+    if (addressChanged) await expireListingVerification(cur.id); // 주소가 바뀌면 예전 등기부등본은 맞지 않음
     const review_status = await submitForReview(cur.id, req.user.id); // 내용이 바뀌었으니 다시 심사
     res.json({ ok: true, review_status });
   } catch (e) {

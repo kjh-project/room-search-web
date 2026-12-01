@@ -10,6 +10,7 @@ import KakaoMap from '../components/KakaoMap.jsx';
 import LayerToggle from '../components/LayerToggle.jsx';
 import PricePanel from '../components/PricePanel.jsx';
 import AiPanel from '../components/AiPanel.jsx';
+import VerifyBadges, { verifyHint } from '../components/VerifyBadges.jsx';
 import ReportBox from '../components/ReportBox.jsx';
 import { distanceBand, rentBand, track } from '../lib/analytics.js';
 import { formatDistance } from '../lib/geo.js';
@@ -130,7 +131,7 @@ export default function MapPage() {
     pushRecent(l);
     track('view_listing', {
       listing_id: l.listing_id, room_type: l.room_type, rent_band: rentBand(l.rent),
-      distance_band: distanceBand(l.distance_m), owner_verified: l.owner_verified ? 'yes' : 'no',
+      distance_band: distanceBand(l.distance_m), owner_verified: l.listing_verified ? 'listing' : l.owner_verified ? 'user' : 'no',
     });
   }, []);
 
@@ -291,9 +292,9 @@ export default function MapPage() {
           <div className="detail" ref={detailRef}>
             <button className="link" onClick={() => setDetail(null)}>← 목록으로</button>
             <h2>{detail.title}</h2>
-            {(full?.owner_verified ?? detail.owner_verified)
-              ? <span className="verified-badge" title="관리자가 증빙 서류를 확인한 집주인">✔ 인증 집주인</span>
-              : <span className="unverified">미인증 집주인 · 계약 전 등기부등본을 꼭 확인하세요</span>}
+            <VerifyBadges listing={full || detail} />
+            <span className={(full || detail).listing_verified || (full || detail).owner_verified ? 'verify-hint' : 'unverified'}>
+              {verifyHint(full || detail)}</span>
             <p className="muted">{detail.address}</p>
             <div className="kv">
               <span>보증금/월세</span><strong>{detail.deposit.toLocaleString()} / {detail.rent}만원</strong>
@@ -337,7 +338,7 @@ export default function MapPage() {
               <li key={l.listing_id} className={selectedId === l.listing_id ? 'sel' : ''}>
                 <button onClick={() => openDetail(l)}>
                   <strong>{l.deposit.toLocaleString()}/{l.rent}</strong> <span>{l.title}</span>
-                  {l.owner_verified && <span className="verified-badge small">✔ 인증</span>}
+                  <VerifyBadges listing={l} small />
                   <span className="muted">{l.room_type} · {l.area}㎡ · {formatDistance(l.distance_m)}</span>
                 </button>
               </li>

@@ -15,6 +15,13 @@
  *   GET  /api/admin/reported                    신고된 매물 목록 (3건 이상은 hidden: true)
  *   POST /api/admin/listings/:id/restore        신고 기록 초기화 → 다시 노출
  *   DELETE /api/admin/listings/:id              허위 매물 삭제
+ *
+ * [매물 인증] 매물마다 등기부등본 등으로 소유 증명 → 그 매물에 '매물 인증', 사람에겐 '사용자 인증'
+ *   POST /api/listings/:id/verification         (등록자만, multipart: doc, docType, note)
+ *   GET  /api/admin/listing-verifications?status=pending|approved|rejected
+ *   GET  /api/admin/listing-verifications/:id/doc
+ *   POST /api/admin/listing-verifications/:id/approve
+ *   POST /api/admin/listing-verifications/:id/reject   { reason }
  */
 const express = require('express');
 const multer = require('multer');
@@ -25,6 +32,7 @@ const db = require('../db');
 const auth = require('../middleware/auth');
 const { removeUploadedFile } = require('../utils/files');
 const { REPORT_HIDE_THRESHOLD, isAdmin, ownerVerifiedSql } = require('../utils/verify');
+const LISTING_DOC_KINDS = ['등기부등본', '건축물대장', '기타'];
 
 const router = express.Router();
 // async 핸들러 오류를 에러 처리기로 넘김 (Express 4 는 자동으로 안 잡아 줌 → 서버가 죽는 것 방지)
@@ -136,15 +144,19 @@ async function review(req, res, status, reason) {
   removeDoc(rows[0].doc_path);
   let listingsApproved = 0;
   if (status === 'approved') {
-    // 인증된 집주인이 이미 올려 둔 '심사 대기' 매물은 함께 공개 (반려된 매물은 그대로)
-    const [u] = await db.query(
-      `UPDATE listing_reviews lr JOIN listings l ON l.id = lr.listing_id
-       JOIN landlord_verifications v ON v.user_id = l.owner_id AND v.id = ?
-       SET lr.status = 'approved', lr.reviewed_by = ?, lr.reviewed_at = NOW()
-       WHERE lr.status = 'pending'`, [req.params.id, req.user.id]);
-    listingsApproved = u.affectedRows;
+    const [[v]] = await db.query('SELECT user_id FROM landlord_verifications WHERE id = ?', [req.params.id]);
+    listingsApproved = await publishPendingOf(v.user_id, req.user.id);
   }
   res.json({ ok: true, status, listingsApproved });
+}
+
+/** 사용자 인증이 된 사람의 '심사 대기' 매물은 함께 공개 (반려된 매물은 그대로). 공개된 개수 반환 */
+async function publishPendingOf(ownerId, adminId) {
+  const [u] = await db.query(
+    `UPDATE listing_reviews lr JOIN listings l ON l.id = lr.listing_id
+     SET lr.status = 'approved', lr.reviewed_by = ?, lr.reviewed_at = NOW()
+     WHERE l.owner_id = ? AND lr.status = 'pending'`, [adminId, ownerId]);
+  return u.affectedRows;
 }
 
 router.post('/admin/verifications/:id/approve', admin, (req, res, next) =>
@@ -171,7 +183,7 @@ router.get('/admin/listings', admin, a(async (req, res) => {
      JOIN users u ON u.id = l.owner_id
      WHERE r.status = ?
      ORDER BY r.submitted_at ${status === 'pending' ? 'ASC' : 'DESC'} LIMIT 100`, [status]);
-  res.json(rows.map((r) => ({ ...r, owner_verified: !!r.owner_verified })));
+  res.json(rows.map((r) => ({ ...r, owner_verified: !!r.owner_verified, listing_verified: !!r.listing_verified })));
 }));
 
 async function reviewListing(req, res, status, reason) {
@@ -192,6 +204,84 @@ router.post('/admin/listings/:id/reject', admin, (req, res, next) => {
   const reason = String((req.body && req.body.reason) || '').trim().slice(0, 200);
   if (!reason) return res.status(400).json({ error: '반려 사유를 입력해주세요.' });
   reviewListing(req, res, 'rejected', reason).catch(next);
+});
+
+// ---- 매물 인증: 등록자가 매물별 소유 증명 서류 제출 ----
+router.post('/listings/:id/verification', auth, upload.single('doc'), a(async (req, res) => {
+  const file = req.file;
+  const fail = (code, error) => { if (file) removeDoc(file.filename); res.status(code).json({ error }); };
+  if (!file) return fail(400, '증빙 서류 파일을 올려주세요.');
+  const [ls] = await db.query('SELECT id, owner_id FROM listings WHERE id = ?', [req.params.id]);
+  if (!ls.length) return fail(404, '매물을 찾을 수 없습니다.');
+  if (ls[0].owner_id !== req.user.id) return fail(403, '본인이 등록한 매물만 인증을 신청할 수 있습니다.');
+  const docType = LISTING_DOC_KINDS.includes(req.body.docType) ? req.body.docType : '기타';
+  const note = String(req.body.note || '').trim().slice(0, 200) || null;
+
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query('SELECT id FROM listings WHERE id = ? FOR UPDATE', [ls[0].id]); // 동시 신청 방지
+    const [last] = await conn.query(
+      'SELECT status FROM listing_verifications WHERE listing_id = ? ORDER BY id DESC LIMIT 1', [ls[0].id]);
+    const st = last[0] && last[0].status;
+    if (st === 'pending') { await conn.rollback(); return fail(409, '이미 심사 중인 매물 인증 신청이 있습니다.'); }
+    if (st === 'approved') { await conn.rollback(); return fail(409, '이미 인증된 매물입니다.'); }
+    const [r] = await conn.query(
+      'INSERT INTO listing_verifications (listing_id, user_id, doc_path, doc_type, note) VALUES (?,?,?,?,?)',
+      [ls[0].id, req.user.id, file.filename, docType, note]);
+    await conn.commit();
+    res.status(201).json({ id: r.insertId, status: 'pending' });
+  } catch (e) {
+    await conn.rollback();
+    console.error(e);
+    fail(500, '매물 인증 신청 중 오류가 발생했습니다.');
+  } finally {
+    conn.release();
+  }
+}));
+
+// ---- 관리자: 매물 인증 심사 ----
+router.get('/admin/listing-verifications', admin, a(async (req, res) => {
+  const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
+  const [rows] = await db.query(
+    `SELECT lv.id, lv.listing_id, lv.user_id, u.nickname, u.provider, lv.doc_type, lv.note, lv.status, lv.reject_reason,
+            lv.doc_path IS NOT NULL AS has_doc, lv.created_at, lv.reviewed_at,
+            l.title, l.address, l.deposit, l.rent, l.room_type
+     FROM listing_verifications lv JOIN users u ON u.id = lv.user_id JOIN listings l ON l.id = lv.listing_id
+     WHERE lv.status = ? ORDER BY lv.id ${status === 'pending' ? 'ASC' : 'DESC'} LIMIT 100`, [status]);
+  res.json(rows.map((r) => ({ ...r, has_doc: !!r.has_doc })));
+}));
+
+router.get('/admin/listing-verifications/:id/doc', admin, a(async (req, res) => {
+  const [rows] = await db.query('SELECT doc_path FROM listing_verifications WHERE id = ?', [req.params.id]);
+  const f = rows[0] && docFile(rows[0].doc_path);
+  if (!f || !fs.existsSync(f)) return res.status(404).json({ error: '서류가 없거나 이미 삭제되었습니다.' });
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(f);
+}));
+
+async function reviewListingVerification(req, res, status, reason) {
+  const [rows] = await db.query('SELECT doc_path, listing_id, user_id FROM listing_verifications WHERE id = ?', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: '신청을 찾을 수 없습니다.' });
+  const [r] = await db.query(
+    `UPDATE listing_verifications
+     SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = NOW(), doc_path = NULL
+     WHERE id = ? AND status = 'pending'`,
+    [status, reason, req.user.id, req.params.id]);
+  if (!r.affectedRows) return res.status(409).json({ error: '이미 처리된 신청입니다.' });
+  removeDoc(rows[0].doc_path);
+  // 매물 인증이 승인되면 그 사람은 사용자 인증도 된 것 → 심사 대기 매물(이 매물 포함) 함께 공개
+  const listingsApproved = status === 'approved' ? await publishPendingOf(rows[0].user_id, req.user.id) : 0;
+  res.json({ ok: true, status, listingsApproved });
+}
+
+router.post('/admin/listing-verifications/:id/approve', admin, (req, res, next) =>
+  reviewListingVerification(req, res, 'approved', null).catch(next));
+
+router.post('/admin/listing-verifications/:id/reject', admin, (req, res, next) => {
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, 200);
+  if (!reason) return res.status(400).json({ error: '반려 사유를 입력해주세요.' });
+  reviewListingVerification(req, res, 'rejected', reason).catch(next);
 });
 
 // ---- 관리자: 신고된 매물 ----

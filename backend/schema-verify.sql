@@ -42,3 +42,26 @@ CREATE TABLE IF NOT EXISTS listing_reviews (
   FOREIGN KEY (reviewed_by) REFERENCES users(id),
   INDEX idx_status (status, submitted_at)
 );
+
+-- 매물 인증 (준희): 매물마다 등기부등본 등으로 '이 집의 주인'임을 증명 → 관리자 승인 시 그 매물에 '매물 인증' 배지.
+-- 한 번이라도 승인받은 사용자는 '사용자 인증'으로도 인정한다. 주소를 바꾸면 증명이 맞지 않으니 expired 로 바뀐다.
+-- 서류 파일은 private 폴더에 두고, 승인·반려하면 바로 삭제한다 (doc_path = NULL)
+CREATE TABLE IF NOT EXISTS listing_verifications (
+  id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+  listing_id    BIGINT NOT NULL,
+  user_id       BIGINT NOT NULL,
+  doc_path      VARCHAR(255),
+  doc_type      VARCHAR(30),                     -- 등기부등본 | 건축물대장 | 기타
+  note          VARCHAR(200),
+  status        VARCHAR(10) NOT NULL DEFAULT 'pending', -- pending | approved | rejected | expired
+  reject_reason VARCHAR(200),
+  reviewed_by   BIGINT,
+  reviewed_at   DATETIME,
+  created_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (listing_id) REFERENCES listings(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  FOREIGN KEY (reviewed_by) REFERENCES users(id),
+  INDEX idx_listing (listing_id, id),
+  INDEX idx_user_status (user_id, status),
+  INDEX idx_status (status, id)
+);

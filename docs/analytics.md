@@ -14,7 +14,9 @@
 | `change_radius` | 반경 변경 | radius, center |
 | `apply_filter` | 필터 변경 (1초 뒤 1회) | room_type, sort, max_rent_band, has_max_deposit |
 | `toggle_layer` | 지하철·편의점·마트 표시 켜기/끄기 | layer, on |
-| `view_listing` | 매물 상세 열기 | listing_id, room_type, rent_band, distance_band, owner_verified |
+| `view_listing` | 매물 상세 열기 | listing_id, room_type, rent_band, distance_band, owner_verified (`listing` 매물 인증 / `user` 사용자 인증 / `no`) |
+| `apply_listing_verification` | 매물 인증 신청 | doc_type |
+| `review_listing_verification` | 관리자 매물 인증 승인·반려 | result |
 | `view_price_verdict` | 시세 판정 표시 | verdict (cheaper·similar·pricier), pct_band |
 | `change_price_period` | 시세 기간 6/12개월 | months |
 | `view_ai_comment` / `view_ai_checklist` | AI 결과 표시 | listing_id, cached |

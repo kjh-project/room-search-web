@@ -166,3 +166,25 @@ DB: `schema-verify.sql` 의 `listing_reviews` 테이블 (`sudo update` 가 자�
 - `GET /api/listings/:id` : 심사 전·반려 매물은 등록자·관리자만 (그 외 404), `review_status` 포함
 - `GET /api/listings/mine` : `review_status`, `review_reason` 포함
 - 승인 전 매물은 다른 사용자가 찜(404)·문의(400) 불가
+
+## 인증 2단계: 사용자 인증 · 매물 인증 (준희)
+
+| 배지 | 뜻 | 받는 방법 |
+|---|---|---|
+| 👤 사용자 인증 | 관리자가 서류로 확인한 사람 (그 사람의 모든 매물에 표시) | 마이페이지 → 사용자 인증 신청, **또는** 매물 인증을 한 번이라도 승인받음 |
+| 🏠 매물 인증 | 그 매물의 등기부등본 등 소유 서류를 관리자가 확인 | 마이페이지 → 내가 등록한 매물 → 매물 인증 신청 |
+
+- 목록(`GET /api/listings`) 정렬: 매물 인증 → 사용자 인증 → 미인증, 그 안에서 거리순/가격순
+- 목록·상세·관리자 매물 심사 응답에 `owner_verified`(사용자 인증), `listing_verified`(매물 인증)
+- `GET /api/listings/mine` 에 `listing_verify_status` (`none`·`pending`·`approved`·`rejected`·`expired`), `listing_verify_reason`
+- 매물 **주소를 바꾸면** 매물 인증은 `expired` (서류가 맞지 않으므로). 사용자 인증 자격은 유지
+- 매물 인증이 승인되면 그 사람은 사용자 인증으로 인정 → 심사 대기 중이던 매물도 함께 공개 (`listingsApproved`)
+- DB: `schema-verify.sql` 의 `listing_verifications` 테이블 (`sudo update` 가 자동 실행)
+
+| 메서드 | 경로 | 권한 | 설명 |
+|---|---|---|---|
+| POST | `/api/listings/:id/verification` | 등록자 | multipart: `doc`(jpg·png·webp·pdf, 10MB), `docType`(등기부등본·건축물대장·기타), `note` → `201 {id, status:'pending'}` · 심사 중/이미 인증이면 409, 남의 매물 403 |
+| GET | `/api/admin/listing-verifications?status=pending` | 관리자 | 매물 인증 신청 목록 (매물 제목·주소·가격, 등록자, `has_doc`) |
+| GET | `/api/admin/listing-verifications/:id/doc` | 관리자 | 서류 파일 (심사 후엔 404) |
+| POST | `/api/admin/listing-verifications/:id/approve` | 관리자 | 승인 → `{ok, status, listingsApproved}` · 서류 파일 삭제 |
+| POST | `/api/admin/listing-verifications/:id/reject` | 관리자 | `{reason}` 필수 · 서류 파일 삭제 |

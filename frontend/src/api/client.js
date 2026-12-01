@@ -124,7 +124,7 @@ export const api = {
     USE_MOCK ? mock.markRead(roomId, lastId) : request(`/chats/${roomId}/read`, { method: 'POST', body: { lastId } }),
 
   // SFR-007·008 AI 코멘트·체크리스트 (종환 백엔드, Gemini)
-  // 집주인 인증 (집주인) · 관리자
+  // 사용자 인증 (집주인) · 관리자
   getMyVerification: () => (USE_MOCK ? mock.getMyVerification() : request('/verifications/me')),
   applyVerification: (form) => (USE_MOCK ? mock.applyVerification(form) : request('/verifications', { method: 'POST', body: form })),
   adminVerifications: (status) => (USE_MOCK ? mock.adminVerifications(status) : request('/admin/verifications', { query: { status } })),
@@ -133,6 +133,17 @@ export const api = {
   approveVerification: (id) => (USE_MOCK ? mock.approveVerification(id) : request(`/admin/verifications/${id}/approve`, { method: 'POST' })),
   rejectVerification: (id, reason) => (USE_MOCK ? mock.rejectVerification(id, reason)
     : request(`/admin/verifications/${id}/reject`, { method: 'POST', body: { reason } })),
+  // 매물 인증 (매물별 등기부등본 등) · 관리자 심사
+  applyListingVerification: (id, form) => (USE_MOCK ? mock.applyListingVerification(id, form)
+    : request(`/listings/${id}/verification`, { method: 'POST', body: form })),
+  adminListingVerifications: (status) => (USE_MOCK ? mock.adminListingVerifications(status)
+    : request('/admin/listing-verifications', { query: { status } })),
+  adminListingVerificationDocUrl: (id) => (USE_MOCK ? mock.adminListingVerificationDocUrl(id)
+    : requestBlob(`/admin/listing-verifications/${id}/doc`).then((b) => URL.createObjectURL(b))),
+  approveListingVerification: (id) => (USE_MOCK ? mock.approveListingVerification(id)
+    : request(`/admin/listing-verifications/${id}/approve`, { method: 'POST' })),
+  rejectListingVerification: (id, reason) => (USE_MOCK ? mock.rejectListingVerification(id, reason)
+    : request(`/admin/listing-verifications/${id}/reject`, { method: 'POST', body: { reason } })),
   adminListings: (status) => (USE_MOCK ? mock.adminListings(status) : request('/admin/listings', { query: { status } })),
   approveListing: (id) => (USE_MOCK ? mock.approveListing(id) : request(`/admin/listings/${id}/approve`, { method: 'POST' })),
   rejectListing: (id, reason) => (USE_MOCK ? mock.rejectListing(id, reason)

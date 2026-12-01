@@ -1,7 +1,8 @@
-/** 집주인 인증 신청 (마이페이지 탭). 증빙 서류 → 관리자 승인 → 매물에 '인증 집주인' 배지 */
+/** 사용자 인증 신청 (마이페이지 탭). 증빙 서류 → 관리자 승인 → 내 매물 전체에 '👤 사용자 인증' 배지 */
 import { useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import { track } from '../lib/analytics.js';
+import { useAuth } from '../auth/AuthContext.jsx';
 
 const DOC_KINDS = ['등기부등본', '재산세 고지서', '임대사업자 등록증', '기타'];
 const MAX_MB = 10;
@@ -17,6 +18,7 @@ export function checkDoc(file) {
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('ko-KR') : '');
 
 export default function VerifyPanel({ onChange }) {
+  const { user } = useAuth();
   const [state, setState] = useState(null);
   const [docType, setDocType] = useState(DOC_KINDS[0]);
   const [note, setNote] = useState('');
@@ -55,12 +57,13 @@ export default function VerifyPanel({ onChange }) {
   return (
     <section className="verify-panel">
       <p className="muted">
-        집주인 인증을 받으면 내 매물에 <span className="verified-badge">✔ 인증 집주인</span> 표시가 붙어요.
+        사용자 인증을 받으면 내 매물 전체에 <span className="verified-badge">👤 사용자 인증</span> 표시가 붙고, 새 매물은 심사 없이 바로 공개돼요.
+        매물마다 등기부등본을 올려 <span className="verified-badge listing">🏠 매물 인증</span>을 받으면(내가 등록한 매물 탭) 사용자 인증도 함께 인정돼요.
         올린 서류는 관리자만 볼 수 있고, 심사가 끝나면 바로 삭제돼요.
       </p>
 
       {state.status === 'approved' && (
-        <p className="notice">✔ 인증된 집주인이에요. ({fmt(state.reviewedAt)} 승인)</p>
+        <p className="notice">👤 사용자 인증을 받았어요. ({fmt(state.reviewedAt)} 승인)</p>
       )}
       {state.status === 'pending' && (
         <p className="notice">⏳ 심사 중이에요. ({fmt(state.createdAt)} 신청 · {state.docType}) 관리자가 확인하면 결과가 여기에 표시돼요.</p>
@@ -69,7 +72,10 @@ export default function VerifyPanel({ onChange }) {
         <p className="error">반려되었어요: {state.rejectReason} — 서류를 다시 올려 재신청할 수 있어요.</p>
       )}
 
-      {(state.status === 'none' || state.status === 'rejected') && (
+      {user?.verified && state.status !== 'approved' && (
+        <p className="notice">👤 매물 인증을 승인받아 사용자 인증이 인정됐어요. 따로 신청하지 않아도 돼요.</p>
+      )}
+      {(state.status === 'none' || state.status === 'rejected') && !user?.verified && (
         <form className="verify-form" onSubmit={submit}>
           <label>서류 종류
             <select value={docType} onChange={(e) => setDocType(e.target.value)}>

@@ -1,12 +1,69 @@
-/** SFR-001 마이페이지: 관심 매물(찜) · 최근 조회 · 내가 등록한 매물(SFR-013 수정·삭제) */
+/** SFR-001 마이페이지: 관심 매물(찜) · 최근 조회 · 내가 등록한 매물(SFR-013 수정·삭제, 매물 인증) · 사용자 인증 */
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { getRecent } from '../lib/recent.js';
-import VerifyPanel from '../components/VerifyPanel.jsx';
+import VerifyPanel, { checkDoc } from '../components/VerifyPanel.jsx';
+import { track } from '../lib/analytics.js';
 
-function ListingRows({ rows, empty, action, hiddenText = '신고 누적으로 숨김 · 관리자 확인 중' }) {
+const LISTING_DOC_KINDS = ['등기부등본', '건축물대장', '기타'];
+
+/** 매물 인증 신청: 이 매물의 등기부등본 등 → 관리자 승인 → 🏠 매물 인증 (+ 👤 사용자 인증) */
+function ListingVerifyForm({ listing, onDone, onCancel }) {
+  const [docType, setDocType] = useState(LISTING_DOC_KINDS[0]);
+  const [note, setNote] = useState('');
+  const [file, setFile] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    const err = checkDoc(file);
+    if (err) return setError(err);
+    setBusy(true); setError(null);
+    try {
+      const form = new FormData();
+      form.append('doc', file); form.append('docType', docType); form.append('note', note.trim());
+      await api.applyListingVerification(listing.listing_id, form);
+      track('apply_listing_verification', { doc_type: docType });
+      onDone();
+    } catch (e2) {
+      setError(e2.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="verify-form listing-verify-form" onSubmit={submit}>
+      <p className="muted">이 매물 주소의 소유자가 나라는 걸 보여주는 서류를 올려주세요. 관리자가 확인하면 매물에 <b>🏠 매물 인증</b>이 붙고, 내 계정에도 <b>👤 사용자 인증</b>이 붙어요.</p>
+      <label>서류 종류
+        <select value={docType} onChange={(e) => setDocType(e.target.value)}>
+          {LISTING_DOC_KINDS.map((k) => <option key={k}>{k}</option>)}
+        </select>
+      </label>
+      <label>증빙 서류 (jpg·png·webp·pdf, 10MB 이하)
+        <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => { setFile(e.target.files[0] || null); setError(null); }} />
+      </label>
+      <label>관리자에게 남길 말 (선택)
+        <input value={note} maxLength={200} placeholder="예: 3층 건물 전체 소유자입니다" onChange={(e) => setNote(e.target.value)} />
+      </label>
+      <p className="footnote">주민등록번호 뒷자리 등 필요 없는 개인정보는 가리고 올려주세요. 서류는 심사가 끝나면 바로 삭제돼요.</p>
+      {error && <p className="error">{error}</p>}
+      <div className="row-btns">
+        <button className="btn small" disabled={busy}>{busy ? '보내는 중…' : '매물 인증 신청'}</button>
+        <button type="button" className="btn small outline" onClick={onCancel}>취소</button>
+      </div>
+    </form>
+  );
+}
+
+const LV_TAG = {
+  approved: <span className="verified-badge small listing">🏠 매물 인증됨</span>,
+  pending: <span className="tag warn">⏳ 매물 인증 심사 중</span>,
+  expired: <span className="tag">주소가 바뀌어 매물 인증이 만료됐어요 · 다시 신청할 수 있어요</span>,
+};
+
+function ListingRows({ rows, empty, action, extra, hiddenText = '신고 누적으로 숨김 · 관리자 확인 중' }) {
   if (!rows) return <p className="muted">불러오는 중…</p>;
   if (!rows.length) return <p className="muted">{empty}</p>;
   return (
@@ -21,6 +78,7 @@ function ListingRows({ rows, empty, action, hiddenText = '신고 누적으로 �
               <span className="tag danger">반려됨: {l.review_reason || '사유 없음'} · 수정하면 다시 심사돼요</span>
             )}
             <span className="muted">{l.room_type} · 보증금 {Number(l.deposit).toLocaleString()} / 월세 {l.rent}만원</span>
+            {extra?.(l)}
           </div>
           {action?.(l)}
         </li>
@@ -35,7 +93,8 @@ export default function MyPage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState(location.state?.tab || 'fav');
   const [notice, setNotice] = useState(location.state?.notice || null);
-  const [confirmDel, setConfirmDel] = useState(null); // 삭제 확인 중인 매물 id (브라우저 confirm 창 대신 버튼 2번 누르기)
+  const [confirmDel, setConfirmDel] = useState(null);
+  const [verifying, setVerifying] = useState(null); // 매물 인증 신청 폼을 연 매물 id // 삭제 확인 중인 매물 id (브라우저 confirm 창 대신 버튼 2번 누르기)
   const [favs, setFavs] = useState(null);
   const [mine, setMine] = useState(null);
   const [error, setError] = useState(null);
@@ -45,6 +104,7 @@ export default function MyPage() {
     api.getFavorites().then(setFavs).catch((e) => { setFavs([]); setError(e.message); });
     api.getMyListings().then(setMine).catch(() => setMine([]));
   }, []);
+  const reloadMine = () => api.getMyListings().then(setMine).catch(() => {});
 
   const unfav = async (id) => {
     await api.removeFavorite(id);
@@ -73,7 +133,7 @@ export default function MyPage() {
         <button className={tab === 'fav' ? 'on' : ''} onClick={() => setTab('fav')}>관심 매물 {favs?.length ?? ''}</button>
         <button className={tab === 'recent' ? 'on' : ''} onClick={() => setTab('recent')}>최근 조회 {recent.length}</button>
         <button className={tab === 'mine' ? 'on' : ''} onClick={() => setTab('mine')}>내가 등록한 매물 {mine?.length ?? ''}</button>
-        <button className={tab === 'verify' ? 'on' : ''} onClick={() => setTab('verify')}>집주인 인증 {user.verified ? '✔' : ''}</button>
+        <button className={tab === 'verify' ? 'on' : ''} onClick={() => setTab('verify')}>사용자 인증 {user.verified ? '✔' : ''}</button>
       </div>
       {notice && <p className="notice" onClick={() => setNotice(null)}>{notice}</p>}
       {error && <p className="error">{error}</p>}
@@ -87,8 +147,23 @@ export default function MyPage() {
         <>
           <Link className="btn small" to="/listings/new">+ 새 매물 등록</Link>
           <ListingRows rows={mine} empty="등록한 매물이 없어요."
+            extra={(l) => (
+              <>
+                {LV_TAG[l.listing_verify_status]}
+                {l.listing_verify_status === 'rejected' && (
+                  <span className="tag danger">매물 인증 반려: {l.listing_verify_reason || '사유 없음'} · 서류를 다시 올릴 수 있어요</span>
+                )}
+                {verifying === l.listing_id && (
+                  <ListingVerifyForm listing={l} onCancel={() => setVerifying(null)}
+                    onDone={() => { setVerifying(null); setNotice('매물 인증을 신청했어요. 관리자가 확인하면 배지가 붙어요.'); reloadMine(); refreshUser(); }} />
+                )}
+              </>
+            )}
             action={(l) => (
               <div className="row-btns">
+                {['none', 'rejected', 'expired'].includes(l.listing_verify_status ?? 'none') && verifying !== l.listing_id && (
+                  <button className="btn small" onClick={() => setVerifying(l.listing_id)}>매물 인증 신청</button>
+                )}
                 <button className="btn small outline" onClick={() => navigate(`/listings/${l.listing_id}/edit`)}>수정</button>
                 <button className={`btn small ${confirmDel === l.listing_id ? 'danger' : 'outline'}`} onClick={() => remove(l.listing_id)}>
                   {confirmDel === l.listing_id ? '정말 삭제' : '삭제'}

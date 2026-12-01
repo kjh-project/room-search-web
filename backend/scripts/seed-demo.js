@@ -9,6 +9,7 @@
  * - 월세는 실제 수집된 지역 시세(price_cache) 기준 ±15% 안에서 정한다 (일부는 일부러 싸게/비싸게).
  * - 예시 집주인 계정(provider='demo') 3명이 등록, 그중 1명은 '인증 집주인'.
  * - 심사 대기 예시 2개를 남겨 관리자 '매물 심사' 시연에 쓴다.
+ * - 인증 2단계 시연: 집주인 A 매물 일부는 🏠 매물 인증(승인), 집주인 B 매물 1개는 매물 인증 '심사 대기'(예시 서류 포함)
  */
 const path = require('path');
 const APP = process.env.APP_DIR || path.join(__dirname, '..');
@@ -98,6 +99,10 @@ async function demoOwners() {
 async function clearDemo() {
   const [r] = await db.query(
     "DELETE l FROM listings l JOIN users u ON u.id = l.owner_id WHERE u.provider = 'demo'");
+  const dir = path.join(APP, 'private/verifications'); // 예전 예시 서류 파일 정리
+  for (const f of (require('fs').existsSync(dir) ? require('fs').readdirSync(dir) : [])) {
+    if (f.startsWith('demo-deed-')) require('fs').unlinkSync(path.join(dir, f));
+  }
   return r.affectedRows;
 }
 
@@ -143,7 +148,30 @@ async function clearDemo() {
     made += PER_AREA;
     console.log(`✔ ${a.short} 주변 ${a.dongName}: ${PER_AREA}개 (지역 평균 월세 ${Math.round(avg)}만원)`);
   }
-  console.log(`완료: 예시 매물 ${made}개 (그중 심사 대기 ${2 - pendingLeft}개)`);
+  // ---- 매물 인증 예시 ----
+  const fs = require('fs');
+  const [aRows] = await db.query('SELECT id FROM listings WHERE owner_id = ? ORDER BY id', [owners[0].id]);
+  for (const r of aRows.filter((_, i) => i % 2 === 0)) { // A 매물의 절반: 매물 인증 완료
+    await db.query(
+      "INSERT INTO listing_verifications (listing_id, user_id, doc_type, note, status, reviewed_at) VALUES (?, ?, '등기부등본', '시연용 예시', 'approved', NOW())",
+      [r.id, owners[0].id]);
+  }
+  const [[bRow]] = await db.query(
+    `SELECT l.id FROM listings l WHERE l.owner_id = ? AND NOT EXISTS
+       (SELECT 1 FROM listing_reviews lr WHERE lr.listing_id = l.id AND lr.status <> 'approved') ORDER BY l.id LIMIT 1`, [owners[1].id]);
+  if (bRow) { // B 매물 1개: 매물 인증 심사 대기 (관리자 '매물 인증 심사' 시연용 예시 서류)
+    const dir = path.join(APP, 'private/verifications');
+    fs.mkdirSync(dir, { recursive: true });
+    const name = `demo-deed-${bRow.id}.svg`;
+    fs.writeFileSync(path.join(dir, name), `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="560"><rect width="100%" height="100%" fill="#fff" stroke="#999"/>
+<text x="210" y="60" font-size="22" text-anchor="middle" font-family="sans-serif">등기사항전부증명서 (예시)</text>
+<text x="40" y="120" font-size="14" font-family="sans-serif">발표 시연용 샘플 서류입니다. 실제 정보가 아닙니다.</text>
+<text x="40" y="160" font-size="14" font-family="sans-serif">소유자: 예시 집주인 B</text></svg>`);
+    await db.query(
+      "INSERT INTO listing_verifications (listing_id, user_id, doc_path, doc_type, note) VALUES (?, ?, ?, '등기부등본', '이 원룸 건물 소유자입니다. (시연용 예시)')",
+      [bRow.id, owners[1].id, name]);
+  }
+  console.log(`완료: 예시 매물 ${made}개 (그중 심사 대기 ${2 - pendingLeft}개), 매물 인증 ${Math.ceil(aRows.length / 2)}개, 매물 인증 대기 ${bRow ? 1 : 0}개`);
 })()
   .catch((e) => { console.error('실패:', e.message); process.exitCode = 1; })
   .finally(() => db.end());

@@ -57,7 +57,8 @@ export async function getListings({ lat, lng, radius, maxRent, maxDeposit, roomT
     .filter((l) => !maxDeposit || l.deposit <= Number(maxDeposit))
     .filter((l) => !roomType || l.room_type === roomType);
   const byKey = sort === 'price' ? (a, b) => a.rent - b.rent : (a, b) => a.distance_m - b.distance_m;
-  rows.sort((a, b) => (b.owner_verified ? 1 : 0) - (a.owner_verified ? 1 : 0) || byKey(a, b)); // 인증 집주인 매물 먼저
+  // 매물 인증 → 사용자 인증 → 미인증 순, 그 안에서 거리순/가격순
+  rows.sort((a, b) => (b.listing_verified - a.listing_verified) || (b.owner_verified - a.owner_verified) || byKey(a, b));
   return rows;
 }
 
@@ -93,7 +94,7 @@ export async function getPriceTrend({ months = 12, roomType }) {
 // 시연용: 목업 사용자는 관리자 화면까지 볼 수 있게 관리자로 둔다
 const MOCK_USER = { id: 1, nickname: '최준희', provider: 'kakao', is_admin: true };
 export async function login(provider) { await wait(); return { token: 'mock-token', user: { ...MOCK_USER, provider } }; }
-export async function me() { await wait(50); return { ...MOCK_USER, verified: myVerification.status === 'approved' }; }
+export async function me() { await wait(50); return { ...MOCK_USER, verified: meVerified() }; }
 export async function getFavorites() { await wait(); return LISTINGS.filter((l) => favorites.has(l.listing_id)).map(withFlags); }
 export async function addFavorite(id) { await wait(50); favorites.add(Number(id)); return null; }
 export async function removeFavorite(id) { await wait(50); favorites.delete(Number(id)); return null; }
@@ -135,7 +136,7 @@ export async function createListing(form) {
   const warning = r > avg * 1.5 ? `입력한 월세가 지역 평균(약 ${avg}만원)보다 매우 높습니다.`
     : r < avg * 0.5 ? `입력한 월세가 지역 평균(약 ${avg}만원)보다 매우 낮습니다.` : null;
   // 인증 집주인은 바로 공개, 미인증이면 심사 대기 (목업 사용자는 관리자지만 심사 흐름을 보여 주려고 인증 여부로만 판단)
-  const status = myVerification.status === 'approved' ? 'approved' : 'pending';
+  const status = meVerified() ? 'approved' : 'pending';
   reviews.set(id, { status, reason: null, submitted_at: new Date().toISOString() });
   return { id, warning, review_status: status };
 }
@@ -148,8 +149,11 @@ export async function updateListing(id, form) {
   const b = formToObject(form);
   for (const k of ['deposit', 'rent', 'area']) if (b[k] !== undefined) b[k] = Number(b[k]);
   if (b.contact_public !== undefined) b.contact_public = Number(b.contact_public);
+  if (b.address !== undefined && b.address !== l.address) { // 주소가 바뀌면 매물 인증 만료
+    for (const v of listingVerifs) if (v.listing_id === l.listing_id && v.status === 'approved') v.status = 'expired';
+  }
   Object.assign(l, b);
-  const status = myVerification.status === 'approved' ? 'approved' : 'pending';
+  const status = meVerified() ? 'approved' : 'pending';
   reviews.set(l.listing_id, { status, reason: null, submitted_at: new Date().toISOString() });
   return { ok: true, review_status: status };
 }
@@ -319,12 +323,32 @@ let verifications = [{
   created_at: '2026-11-28T10:00:00Z', reviewed_at: null, listing_count: 1, file: null,
 }];
 
+// 매물 인증 (목업): 사용자 인증된 집주인들의 첫 매물은 매물 인증까지 된 상태로 시작, 심사 대기 예시 1건
+let lvSeq = 1;
+const listingVerifs = [];
+for (const owner of verifiedOwners) {
+  const l = LISTINGS.find((x) => x.owner_id === owner);
+  if (l) listingVerifs.push({ id: lvSeq++, listing_id: l.listing_id, user_id: owner, doc_type: '등기부등본', note: null, status: 'approved', reject_reason: null, has_doc: false, created_at: '2026-11-20T10:00:00Z', reviewed_at: '2026-11-21T10:00:00Z', file: null });
+}
+{
+  const l = LISTINGS.find((x) => x.owner_id > 1 && !verifiedOwners.has(x.owner_id) && x.owner_id !== 120 && x.listing_id !== 24);
+  if (l) listingVerifs.push({ id: lvSeq++, listing_id: l.listing_id, user_id: l.owner_id, doc_type: '등기부등본', note: '이 원룸 건물 소유자입니다.', status: 'pending', reject_reason: null, has_doc: true, created_at: '2026-11-30T12:00:00Z', reviewed_at: null, file: null });
+}
+const lastVerif = (listingId) => [...listingVerifs].reverse().find((v) => v.listing_id === listingId);
+const userVerified = (uid) => verifiedOwners.has(uid)
+  || (uid === MOCK_USER.id && myVerification.status === 'approved')
+  || listingVerifs.some((v) => v.user_id === uid && (v.status === 'approved' || v.status === 'expired'));
+const meVerified = () => userVerified(MOCK_USER.id);
+
 function withFlags(l) {
   const n = reportCounts.get(l.listing_id) || 0;
-  const verified = verifiedOwners.has(l.owner_id) || (l.owner_id === MOCK_USER.id && myVerification.status === 'approved');
+  const verified = userVerified(l.owner_id);
   const rv = reviews.get(l.listing_id);
+  const lv = lastVerif(l.listing_id);
   return {
     ...l, report_count: n, hidden: n >= REPORT_HIDE, owner_verified: verified,
+    listing_verified: lv?.status === 'approved', listing_verify_status: lv ? lv.status : 'none',
+    listing_verify_reason: lv ? lv.reject_reason : null,
     review_status: rv ? rv.status : 'approved', review_reason: rv ? rv.reason : null,
   };
 }
@@ -334,7 +358,7 @@ export async function getMyVerification() { await wait(100); return myVerificati
 export async function applyVerification(form) {
   await wait(400);
   if (myVerification.status === 'pending') throw fail(409, '이미 심사 중인 신청이 있습니다.');
-  if (myVerification.status === 'approved') throw fail(409, '이미 인증된 집주인입니다.');
+  if (myVerification.status === 'approved') throw fail(409, '이미 사용자 인증을 받았어요.');
   const file = form.get('doc');
   if (!(file instanceof File) || !file.size) throw fail(400, '증빙 서류 파일을 올려주세요.');
   const v = {
@@ -370,20 +394,65 @@ function review(id, status, reason) {
   Object.assign(v, { status, reject_reason: reason, reviewed_at: new Date().toISOString(), has_doc: false, file: null });
   if (v.user_id === MOCK_USER.id) myVerification = { status, docType: v.doc_type, rejectReason: reason, createdAt: v.created_at, reviewedAt: v.reviewed_at };
   if (status === 'approved' && v.user_id !== MOCK_USER.id) verifiedOwners.add(v.user_id);
-  let listingsApproved = 0;
-  if (status === 'approved') { // 인증되면 그 집주인의 심사 대기 매물도 함께 공개
-    for (const l of LISTINGS) {
-      const rv = reviews.get(l.listing_id);
-      if (l.owner_id === v.user_id && rv && rv.status === 'pending') { rv.status = 'approved'; listingsApproved++; }
-    }
-  }
-  return { ok: true, status, listingsApproved };
+  // 인증되면 그 집주인의 심사 대기 매물도 함께 공개
+  return { ok: true, status, listingsApproved: status === 'approved' ? publishPendingOf(v.user_id) : 0 };
 }
 export async function approveVerification(id) { await wait(); return review(id, 'approved', null); }
 export async function rejectVerification(id, reason) {
   await wait();
   if (!String(reason || '').trim()) throw fail(400, '반려 사유를 입력해주세요.');
   return review(id, 'rejected', String(reason).trim());
+}
+
+// ---- 매물 인증 (목업) ----
+const ownerName = (uid) => (uid === MOCK_USER.id ? MOCK_USER.nickname : `집주인 ${uid}`);
+function publishPendingOf(uid) {
+  let n = 0;
+  for (const l of LISTINGS) {
+    const rv = reviews.get(l.listing_id);
+    if (l.owner_id === uid && rv && rv.status === 'pending') { rv.status = 'approved'; n++; }
+  }
+  return n;
+}
+export async function applyListingVerification(id, form) {
+  await wait(400);
+  const l = LISTINGS.find((x) => x.listing_id === Number(id));
+  if (!l) throw fail(404, '매물을 찾을 수 없습니다.');
+  if (l.owner_id !== MOCK_USER.id) throw fail(403, '본인이 등록한 매물만 인증을 신청할 수 있습니다.');
+  const file = form.get('doc');
+  if (!(file instanceof File) || !file.size) throw fail(400, '증빙 서류 파일을 올려주세요.');
+  const last = lastVerif(l.listing_id);
+  if (last?.status === 'pending') throw fail(409, '이미 심사 중인 매물 인증 신청이 있습니다.');
+  if (last?.status === 'approved') throw fail(409, '이미 인증된 매물입니다.');
+  const v = { id: lvSeq++, listing_id: l.listing_id, user_id: MOCK_USER.id, doc_type: form.get('docType') || '기타', note: form.get('note') || null, status: 'pending', reject_reason: null, has_doc: true, created_at: new Date().toISOString(), reviewed_at: null, file };
+  listingVerifs.push(v);
+  return { id: v.id, status: 'pending' };
+}
+export async function adminListingVerifications(status = 'pending') {
+  await wait();
+  return listingVerifs.filter((v) => v.status === status).sort((a, b) => (status === 'pending' ? a.id - b.id : b.id - a.id)).map(({ file, ...v }) => {
+    const l = LISTINGS.find((x) => x.listing_id === v.listing_id) || {};
+    return { ...v, nickname: ownerName(v.user_id), provider: 'kakao', title: l.title, address: l.address, deposit: l.deposit, rent: l.rent, room_type: l.room_type };
+  });
+}
+export async function adminListingVerificationDocUrl(id) {
+  await wait(100);
+  const v = listingVerifs.find((x) => x.id === Number(id));
+  if (!v || !v.has_doc) throw fail(404, '서류가 없거나 이미 삭제되었습니다.');
+  return URL.createObjectURL(v.file || new Blob([SAMPLE_DOC], { type: 'image/svg+xml' }));
+}
+function reviewListingVerif(id, status, reason) {
+  const v = listingVerifs.find((x) => x.id === Number(id));
+  if (!v) throw fail(404, '신청을 찾을 수 없습니다.');
+  if (v.status !== 'pending') throw fail(409, '이미 처리된 신청입니다.');
+  Object.assign(v, { status, reject_reason: reason, reviewed_at: new Date().toISOString(), has_doc: false, file: null });
+  return { ok: true, status, listingsApproved: status === 'approved' ? publishPendingOf(v.user_id) : 0 };
+}
+export async function approveListingVerification(id) { await wait(); return reviewListingVerif(id, 'approved', null); }
+export async function rejectListingVerification(id, reason) {
+  await wait();
+  if (!String(reason || '').trim()) throw fail(400, '반려 사유를 입력해주세요.');
+  return reviewListingVerif(id, 'rejected', String(reason).trim());
 }
 
 export async function adminReported() {
@@ -422,7 +491,7 @@ export async function adminListings(status = 'pending') {
       id: l.listing_id, title: l.title, address: l.address, deposit: l.deposit, rent: l.rent, area: l.area,
       room_type: l.room_type, description: l.description, image_path: l.image_path, owner_id: l.owner_id,
       owner_nickname: l.owner_id === MOCK_USER.id ? MOCK_USER.nickname : `집주인 ${l.owner_id}`,
-      owner_verified: withFlags(l).owner_verified, status: rv.status, reject_reason: rv.reason,
+      owner_verified: withFlags(l).owner_verified, listing_verified: withFlags(l).listing_verified, status: rv.status, reject_reason: rv.reason,
       submitted_at: rv.submitted_at, reviewed_at: rv.reviewed_at || null, area_avg_rent: 44,
     };
   });

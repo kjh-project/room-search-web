@@ -124,7 +124,7 @@ export default function ListingFormPage() {
           <h1>매물을 등록했어요 🎉</h1>
           {done.review_status === 'pending' ? (
             <p className="notice">⏳ 관리자 심사 후 지도에 공개돼요. 심사 결과는 마이페이지 → 내가 등록한 매물에서 확인할 수 있어요.
-              집주인 인증을 받으면 다음부터는 심사 없이 바로 공개돼요.</p>
+              사용자 인증을 받으면 다음부터는 심사 없이 바로 공개돼요.</p>
           ) : <p className="notice">✓ 지도에 바로 공개됐어요.</p>}
           {done.warning
             ? <p className="warning">⚠️ {done.warning} 금액을 다시 확인해 주세요. 마이페이지에서 수정할 수 있어요.</p>
@@ -146,11 +146,11 @@ export default function ListingFormPage() {
         <h1>{isEdit ? '매물 수정' : '매물 등록'}</h1>
         <p className="muted">주소를 입력하면 지도 위치와 지역 시세가 자동으로 연결돼요.</p>
         {user?.verified
-          ? <p className="notice">✓ 인증 집주인이라 {isEdit ? '수정 내용이' : '매물이'} 심사 없이 바로 지도에 공개돼요.</p>
+          ? <p className="notice">👤 사용자 인증을 받아서 {isEdit ? '수정 내용이' : '매물이'} 심사 없이 바로 지도에 공개돼요.</p>
           : !user?.is_admin && (
             <p className="notice">
-              ⏳ 인증 전에는 관리자 심사를 거쳐 공개돼요. 집주인 인증을 받으면 심사 없이 바로 공개되고, 목록 위쪽에 인증 배지와 함께 보여요.{' '}
-              <Link to="/mypage" state={{ tab: 'verify' }}>집주인 인증하기 →</Link>
+              ⏳ 인증 전에는 관리자 심사를 거쳐 공개돼요. 사용자 인증을 받거나 매물 등록 후 등기부등본으로 매물 인증을 받으면 심사 없이 바로 공개되고, 목록 위쪽에 인증 배지와 함께 보여요.{' '}
+              <Link to="/mypage" state={{ tab: 'verify' }}>사용자 인증하기 →</Link>
             </p>
           )}
 

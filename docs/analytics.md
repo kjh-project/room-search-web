@@ -8,7 +8,8 @@
 |---|---|---|
 | `page_view` | 화면 이동 | page_path (쿼리스트링 제거) |
 | `login` | 로그인 성공 | method (kakao·google) |
-| `pick_center` | 학교·생활권 바로가기 선택 | center (부산대, 서면 …) |
+| `pick_center` | 학교·생활권·내 바로가기 선택 | center (부산대, 서면 …, 내 바로가기는 `my_place`) |
+| `add_my_place` / `remove_my_place` | 내 바로가기(⭐) 추가·삭제 | count (장소 이름은 안 보냄) |
 | `search_center` | 중심지 검색 | result_count (검색어는 안 보냄) |
 | `change_radius` | 반경 변경 | radius, center |
 | `apply_filter` | 필터 변경 (1초 뒤 1회) | room_type, sort, max_rent_band, has_max_deposit |

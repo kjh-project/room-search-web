@@ -16,6 +16,7 @@ import { formatDistance } from '../lib/geo.js';
 import { searchInfraWithSdk, searchKeyword } from '../lib/kakao.js';
 import InfraChart from '../components/charts/InfraChart.jsx';
 import { BUSAN_CENTERS, DEFAULT_CENTER } from '../lib/busan.js';
+import { addPlace, loadPlaces, removePlace, savePlaces, LABEL_MAX } from '../lib/myPlaces.js';
 import { haversine } from '../lib/geo.js';
 import { pushRecent } from '../lib/recent.js';
 
@@ -44,6 +45,29 @@ export default function MapPage() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [msg, setMsg] = useState(null);
+  // 내 바로가기 (직장·알바·본가 등): 사용자별로 이 브라우저에 저장
+  const [myPlaces, setMyPlaces] = useState(() => loadPlaces(user?.id));
+  const [adding, setAdding] = useState(null); // null | { label, error }
+  useEffect(() => { setMyPlaces(loadPlaces(user?.id)); setAdding(null); }, [user?.id]);
+  const isPreset = BUSAN_CENTERS.some((p) => p.name === center.name) || myPlaces.some((p) => p.name === center.name && p.lat === center.lat);
+  const startAdd = () => setAdding({ label: isPreset ? '' : center.name.slice(0, LABEL_MAX), error: null });
+  const saveAdd = (e) => {
+    e.preventDefault();
+    const r = addPlace(myPlaces, { label: adding.label, name: center.name, lat: center.lat, lng: center.lng });
+    if (r.error) return setAdding({ ...adding, error: r.error });
+    setMyPlaces(r.list); savePlaces(user?.id, r.list); setAdding(null);
+    track('add_my_place', { count: r.list.length }); // 장소 이름은 보내지 않음
+  };
+  const delPlace = (p) => {
+    const list = removePlace(myPlaces, p.id);
+    setMyPlaces(list); savePlaces(user?.id, list);
+    track('remove_my_place', { count: list.length });
+  };
+  const pickMyPlace = (p) => {
+    setDetail(null); setResults([]); setQuery('');
+    setCenter({ lat: p.lat, lng: p.lng, name: p.name, at: Date.now() });
+    track('pick_center', { center: 'my_place' });
+  };
 
   // 매물 조회 (중심·반경·필터 변경 시)
   useEffect(() => {
@@ -203,7 +227,33 @@ export default function MapPage() {
               {p.kind === '생활권' ? '🏙️' : '🎓'} {p.short}
             </button>
           ))}
+          {myPlaces.map((p) => (
+            <span key={p.id} className={`my-place${center.name === p.name && center.lat === p.lat ? ' on' : ''}`}>
+              <button type="button" title={p.name} onClick={() => pickMyPlace(p)}>⭐ {p.label}</button>
+              <button type="button" className="del" aria-label={`${p.label} 바로가기 삭제`} onClick={() => delPlace(p)}>×</button>
+            </span>
+          ))}
+          <button type="button" className="add" onClick={() => (adding ? setAdding(null) : startAdd())}
+            aria-expanded={!!adding}>{adding ? '닫기' : '+ 추가'}</button>
         </div>
+        {adding && (
+          isPreset ? (
+            <p className="add-place-hint">
+              {myPlaces.some((p) => p.name === center.name && p.lat === center.lat)
+                ? '지금 중심지는 이미 ⭐ 바로가기에 저장돼 있어요. '
+                : ''}
+              위 검색창에서 직장·알바·본가 같은 장소를 검색해 중심지로 정한 뒤 <b>+ 추가</b>를 누르면 바로가기로 저장돼요.
+            </p>
+          ) : (
+            <form className="add-place" onSubmit={saveAdd}>
+              <span className="muted">📍 {center.name}</span>
+              <input value={adding.label} maxLength={LABEL_MAX} autoFocus placeholder="이름 (예: 알바)"
+                onChange={(e) => setAdding({ label: e.target.value, error: null })} />
+              <button className="btn small">저장</button>
+              {adding.error && <p className="error">{adding.error}</p>}
+            </form>
+          )
+        )}
         <div className="center-label">📍 중심지: <strong>{center.name}</strong></div>
 
         <div className="seg radius">

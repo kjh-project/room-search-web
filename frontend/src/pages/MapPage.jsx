@@ -138,7 +138,7 @@ export default function MapPage() {
         if (r && haversine(r.lat, r.lng, p.lat, p.lng) < 3000) c = { lat: r.lat, lng: r.lng, name: p.name };
       } catch { /* SDK 실패 시 기본 좌표 사용 */ }
     }
-    setCenter(c);
+    setCenter({ ...c, at: Date.now() });
     track('pick_center', { center: p.short });
   };
 
@@ -189,7 +189,7 @@ export default function MapPage() {
           <ul className="search-results">
             {results.map((r) => (
               <li key={`${r.lat},${r.lng}`}>
-                <button onClick={() => { setCenter(r); setResults([]); setQuery(r.name); setDetail(null); }}>
+                <button onClick={() => { setCenter({ ...r, at: Date.now() }); setResults([]); setQuery(r.name); setDetail(null); }}>
                   <strong>{r.name}</strong><span className="muted">{r.address}</span>
                 </button>
               </li>

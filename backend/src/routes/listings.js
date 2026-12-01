@@ -61,7 +61,8 @@ router.get('/', async (req, res) => {
     if (roomType)   { where.push('room_type = ?'); params.push(roomType); }
     params.push(Number(radius)); // HAVING
 
-    const orderBy = sort === 'price' ? 'rent ASC, deposit ASC' : 'distance ASC';
+    // 인증 집주인 매물을 항상 위로, 그 안에서 거리순/가격순
+    const orderBy = 'owner_verified DESC, ' + (sort === 'price' ? 'rent ASC, deposit ASC' : 'distance ASC');
     const sql = `
       SELECT id, title, address, lat, lng, lawd_cd, deposit, rent, area, room_type, image_path,
              ${ownerVerifiedSql()},

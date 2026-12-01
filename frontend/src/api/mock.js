@@ -56,7 +56,8 @@ export async function getListings({ lat, lng, radius, maxRent, maxDeposit, roomT
     .filter((l) => !maxRent || l.rent <= Number(maxRent))
     .filter((l) => !maxDeposit || l.deposit <= Number(maxDeposit))
     .filter((l) => !roomType || l.room_type === roomType);
-  rows.sort(sort === 'price' ? (a, b) => a.rent - b.rent : (a, b) => a.distance_m - b.distance_m);
+  const byKey = sort === 'price' ? (a, b) => a.rent - b.rent : (a, b) => a.distance_m - b.distance_m;
+  rows.sort((a, b) => (b.owner_verified ? 1 : 0) - (a.owner_verified ? 1 : 0) || byKey(a, b)); // 인증 집주인 매물 먼저
   return rows;
 }
 
@@ -133,9 +134,10 @@ export async function createListing(form) {
   const r = Number(b.rent);
   const warning = r > avg * 1.5 ? `입력한 월세가 지역 평균(약 ${avg}만원)보다 매우 높습니다.`
     : r < avg * 0.5 ? `입력한 월세가 지역 평균(약 ${avg}만원)보다 매우 낮습니다.` : null;
-  // 시연용: 목업 사용자는 관리자지만, 심사 흐름을 보여 주려고 목업에서는 항상 '심사 대기'로 시작
-  reviews.set(id, { status: 'pending', reason: null, submitted_at: new Date().toISOString() });
-  return { id, warning, review_status: 'pending' };
+  // 인증 집주인은 바로 공개, 미인증이면 심사 대기 (목업 사용자는 관리자지만 심사 흐름을 보여 주려고 인증 여부로만 판단)
+  const status = myVerification.status === 'approved' ? 'approved' : 'pending';
+  reviews.set(id, { status, reason: null, submitted_at: new Date().toISOString() });
+  return { id, warning, review_status: status };
 }
 
 export async function updateListing(id, form) {
@@ -147,8 +149,9 @@ export async function updateListing(id, form) {
   for (const k of ['deposit', 'rent', 'area']) if (b[k] !== undefined) b[k] = Number(b[k]);
   if (b.contact_public !== undefined) b.contact_public = Number(b.contact_public);
   Object.assign(l, b);
-  reviews.set(l.listing_id, { status: 'pending', reason: null, submitted_at: new Date().toISOString() });
-  return { ok: true, review_status: 'pending' };
+  const status = myVerification.status === 'approved' ? 'approved' : 'pending';
+  reviews.set(l.listing_id, { status, reason: null, submitted_at: new Date().toISOString() });
+  return { ok: true, review_status: status };
 }
 
 export async function deleteListing(id) {
@@ -367,7 +370,14 @@ function review(id, status, reason) {
   Object.assign(v, { status, reject_reason: reason, reviewed_at: new Date().toISOString(), has_doc: false, file: null });
   if (v.user_id === MOCK_USER.id) myVerification = { status, docType: v.doc_type, rejectReason: reason, createdAt: v.created_at, reviewedAt: v.reviewed_at };
   if (status === 'approved' && v.user_id !== MOCK_USER.id) verifiedOwners.add(v.user_id);
-  return { ok: true, status };
+  let listingsApproved = 0;
+  if (status === 'approved') { // 인증되면 그 집주인의 심사 대기 매물도 함께 공개
+    for (const l of LISTINGS) {
+      const rv = reviews.get(l.listing_id);
+      if (l.owner_id === v.user_id && rv && rv.status === 'pending') { rv.status = 'approved'; listingsApproved++; }
+    }
+  }
+  return { ok: true, status, listingsApproved };
 }
 export async function approveVerification(id) { await wait(); return review(id, 'approved', null); }
 export async function rejectVerification(id, reason) {

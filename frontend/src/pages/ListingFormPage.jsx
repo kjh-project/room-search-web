@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client.js';
+import { useAuth } from '../auth/AuthContext.jsx';
 import { track } from '../lib/analytics.js';
 
 const ROOM_TYPES = ['원룸', '투룸', '오피스텔', '기타'];
@@ -41,6 +42,7 @@ export default function ListingFormPage() {
   const { id } = useParams();
   const isEdit = !!id;
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [values, setValues] = useState(EMPTY);
   const [original, setOriginal] = useState(null);
   const [image, setImage] = useState(null);
@@ -120,9 +122,10 @@ export default function ListingFormPage() {
       <main className="form-page">
         <div className="card wide">
           <h1>매물을 등록했어요 🎉</h1>
-          {done.review_status === 'pending' && (
-            <p className="notice">⏳ 관리자 심사 후 지도에 공개돼요. 심사 결과는 마이페이지 → 내가 등록한 매물에서 확인할 수 있어요.</p>
-          )}
+          {done.review_status === 'pending' ? (
+            <p className="notice">⏳ 관리자 심사 후 지도에 공개돼요. 심사 결과는 마이페이지 → 내가 등록한 매물에서 확인할 수 있어요.
+              집주인 인증을 받으면 다음부터는 심사 없이 바로 공개돼요.</p>
+          ) : <p className="notice">✓ 지도에 바로 공개됐어요.</p>}
           {done.warning
             ? <p className="warning">⚠️ {done.warning} 금액을 다시 확인해 주세요. 마이페이지에서 수정할 수 있어요.</p>
             : <p className="muted">입력한 월세가 지역 시세 범위 안에 있어요.</p>}
@@ -142,6 +145,14 @@ export default function ListingFormPage() {
       <form className="card wide listing-form" onSubmit={submit} noValidate>
         <h1>{isEdit ? '매물 수정' : '매물 등록'}</h1>
         <p className="muted">주소를 입력하면 지도 위치와 지역 시세가 자동으로 연결돼요.</p>
+        {user?.verified
+          ? <p className="notice">✓ 인증 집주인이라 {isEdit ? '수정 내용이' : '매물이'} 심사 없이 바로 지도에 공개돼요.</p>
+          : !user?.is_admin && (
+            <p className="notice">
+              ⏳ 인증 전에는 관리자 심사를 거쳐 공개돼요. 집주인 인증을 받으면 심사 없이 바로 공개되고, 목록 위쪽에 인증 배지와 함께 보여요.{' '}
+              <Link to="/mypage" state={{ tab: 'verify' }}>집주인 인증하기 →</Link>
+            </p>
+          )}
 
         <label>제목 *<input value={values.title} onChange={set('title')} maxLength={100} placeholder="예: 동의대 정문 앞 풀옵션 원룸" />{err('title')}</label>
         <label>주소 *<input value={values.address} onChange={set('address')} placeholder="예: 부산광역시 부산진구 엄광로 176" />{err('address')}</label>

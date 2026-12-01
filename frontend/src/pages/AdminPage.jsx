@@ -26,7 +26,9 @@ function Verifications({ setNotice, setError }) {
     try { setDoc({ id, url: await api.adminVerificationDocUrl(id) }); } catch (e) { setError(e.message); }
   };
   const approve = async (v) => {
-    try { await api.approveVerification(v.id); track('review_verification', { result: 'approved' }); setNotice(`${v.nickname} 님을 인증 집주인으로 승인했어요.`); setDoc(null); load(); }
+    try {
+      const r = await api.approveVerification(v.id); track('review_verification', { result: 'approved' });
+      setNotice(`${v.nickname} 님을 인증 집주인으로 승인했어요.${r?.listingsApproved ? ` 심사 대기 중이던 매물 ${r.listingsApproved}개도 함께 공개됐어요.` : ''}`); setDoc(null); load(); }
     catch (e) { setError(e.message); }
   };
   const reject = async (v) => {

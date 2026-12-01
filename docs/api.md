@@ -147,7 +147,10 @@ DB: `schema-verify.sql` 실행 필요 (schema.sql → schema-ai.sql → schema-c
 
 ## 매물 등록 심사 (준희)
 
-새로 등록하거나 수정한 매물은 **관리자 승인 후에만** 목록·지도에 공개된다. (관리자가 직접 올린 매물은 바로 승인)
+- **인증 집주인**(또는 관리자)이 등록·수정한 매물 → 심사 없이 바로 공개 (`review_status: approved`)
+- **미인증 집주인**이 등록·수정한 매물 → **관리자 승인 후에만** 목록·지도에 공개 (`pending`)
+- 집주인 인증이 승인되면 그 사람의 `pending` 매물도 함께 공개 (승인 응답의 `listingsApproved` = 공개된 개수)
+- 목록(`GET /api/listings`)은 인증 집주인 매물을 먼저, 그 안에서 거리순/가격순으로 정렬
 DB: `schema-verify.sql` 의 `listing_reviews` 테이블 (`sudo update` 가 자동 실행). 이 표에 행이 없는 기존 매물은 승인된 것으로 본다.
 
 | 메서드 | 경로 | 권한 | 설명 |

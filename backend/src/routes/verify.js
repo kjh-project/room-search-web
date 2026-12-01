@@ -134,7 +134,17 @@ async function review(req, res, status, reason) {
     [status, reason, req.user.id, req.params.id]);
   if (!r.affectedRows) return res.status(409).json({ error: '이미 처리된 신청입니다.' });
   removeDoc(rows[0].doc_path);
-  res.json({ ok: true, status });
+  let listingsApproved = 0;
+  if (status === 'approved') {
+    // 인증된 집주인이 이미 올려 둔 '심사 대기' 매물은 함께 공개 (반려된 매물은 그대로)
+    const [u] = await db.query(
+      `UPDATE listing_reviews lr JOIN listings l ON l.id = lr.listing_id
+       JOIN landlord_verifications v ON v.user_id = l.owner_id AND v.id = ?
+       SET lr.status = 'approved', lr.reviewed_by = ?, lr.reviewed_at = NOW()
+       WHERE lr.status = 'pending'`, [req.params.id, req.user.id]);
+    listingsApproved = u.affectedRows;
+  }
+  res.json({ ok: true, status, listingsApproved });
 }
 
 router.post('/admin/verifications/:id/approve', admin, (req, res, next) =>

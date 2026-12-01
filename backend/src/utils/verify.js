@@ -37,9 +37,10 @@ async function reviewStatus(listingId) {
 }
 
 /** 등록·수정 후 심사 요청. 관리자가 올린 매물은 바로 승인. 반환: 'pending' | 'approved' */
+// 관리자·인증 집주인 매물은 바로 공개, 미인증 집주인 매물은 관리자 심사 대기
 async function submitForReview(listingId, userId) {
   const admin = await isAdmin(userId);
-  const status = admin ? 'approved' : 'pending';
+  const status = admin || (await isVerified(userId)) ? 'approved' : 'pending';
   await db.query(
     `INSERT INTO listing_reviews (listing_id, status, reviewed_by, reviewed_at, submitted_at)
      VALUES (?, ?, ?, ?, NOW())

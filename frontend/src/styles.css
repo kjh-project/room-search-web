@@ -71,8 +71,21 @@ h3 { font-size: 15px; margin: 16px 0 6px; } h4 { font-size: 13px; margin: 14px 0
 .chip .count { margin-left: 5px; font-size: 11px; background: #eef3ff; color: var(--blue); border-radius: 99px; padding: 0 6px; }
 
 /* 지도 위 오버레이 */
-.price-pin { background: var(--blue); color: #fff; border: 2px solid #fff; border-radius: 14px; padding: 3px 9px; font-size: 12px; font-weight: 700; box-shadow: 0 2px 6px rgba(0,0,0,.25); white-space: nowrap; }
-.price-pin.selected { background: #e8590c; transform: scale(1.12); }
+/* 매물 핀 색 = 인증 단계 (배지 색과 같음): 매물 인증 주황 · 사용자 인증 파랑 · 미인증 회색 */
+.price-pin { background: #868e96; color: #fff; border: 2px solid #fff; border-radius: 14px; padding: 3px 9px; font-size: 12px; font-weight: 700; box-shadow: 0 2px 6px rgba(0,0,0,.25); white-space: nowrap; cursor: pointer; }
+.price-pin.v-user { background: var(--blue); }
+.price-pin.v-listing { background: #f08c00; }
+.price-pin.selected { transform: scale(1.15); border-color: #1d2433; box-shadow: 0 0 0 2px #fff, 0 3px 10px rgba(0,0,0,.35); }
+.pin-legend { position: absolute; z-index: 20; left: 12px; bottom: 26px; display: flex; gap: 10px; align-items: center; background: rgba(255,255,255,.94); border-radius: 10px; padding: 5px 10px; font-size: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.info-verify { font-size: 11px; font-weight: 700; color: #868e96; }
+.info-verify.v-user { color: var(--blue); }
+.info-verify.v-listing { color: #d9480f; }
+.pin-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+/* 목록 카드 시세 대비 */
+.price-tag { align-self: flex-start; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 1px 6px; }
+.price-tag.good { color: #0b7a4b; background: #e6f7ef; }
+.price-tag.bad { color: #c92a2a; background: #fff0f0; }
+.price-tag.same { color: #555; background: #f1f3f5; }
 .infra-pin { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; background: #fff; border: 2px solid; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
 .pin-subway { border-color: #2f9e44; } .pin-conv { border-color: #f08c00; } .pin-mart { border-color: #ae3ec9; }
 .info-window { position: relative; background: #fff; border-radius: 10px; padding: 10px 28px 10px 12px; box-shadow: 0 4px 14px rgba(0,0,0,.18); font-size: 13px; display: flex; flex-direction: column; gap: 4px; min-width: 190px; }
@@ -307,3 +320,16 @@ h3 { font-size: 15px; margin: 16px 0 6px; } h4 { font-size: 13px; margin: 14px 0
   .compare-table th, .compare-table td { padding: 7px 4px; }
   .compare-table .btn.small { padding: 4px 6px; font-size: 12px; }
 }
+
+/* 관리자 요약 카드 */
+.stat-cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 6px 0 14px; }
+.stat-card { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; color: inherit; }
+button.stat-card { cursor: pointer; }
+button.stat-card:hover { border-color: var(--blue); }
+.stat-card strong { font-size: 22px; line-height: 1.2; }
+.stat-label { font-size: 12px; color: var(--muted); }
+.stat-sub { font-size: 11px; color: #0b7a4b; font-weight: 700; }
+.stat-card.warn { border-color: #f3d19a; background: #fffaf0; }
+.stat-card.warn strong { color: #d9480f; }
+@media (max-width: 760px) { .stat-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } .stat-card strong { font-size: 18px; } }
+

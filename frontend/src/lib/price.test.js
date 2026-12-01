@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comparePrice, regionAverage, verdictText, ymLabel } from './price.js';
+import { comparePrice, regionAverage, shortVerdict, verdictText, ymLabel } from './price.js';
 import { haversine } from './geo.js';
 
 describe('regionAverage', () => {
@@ -51,4 +51,13 @@ describe('기타', () => {
 it('받침 있는 말은 조사 "이" (보증금이)', () => {
   expect(verdictText({ pct: 57, direction: 'cheaper' }, '보증금')).toBe('보증금이 주변 평균 시세 대비 약 57% 저렴');
   expect(verdictText({ pct: 3, direction: 'similar' }, '월세')).toBe('월세가 주변 평균 시세와 비슷해요');
+});
+
+describe('목록 카드 시세 표시', () => {
+  it('저렴·비쌈·비슷함', () => {
+    expect(shortVerdict(comparePrice(36, 40))).toEqual({ text: '시세보다 10% 저렴', tone: 'good' });
+    expect(shortVerdict(comparePrice(48, 40))).toEqual({ text: '시세보다 20% 비쌈', tone: 'bad' });
+    expect(shortVerdict(comparePrice(40.5, 40))).toEqual({ text: '시세 수준', tone: 'same' });
+    expect(shortVerdict(null)).toBeNull();
+  });
 });

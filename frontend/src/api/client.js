@@ -149,6 +149,7 @@ export const api = {
   rejectListing: (id, reason) => (USE_MOCK ? mock.rejectListing(id, reason)
     : request(`/admin/listings/${id}/reject`, { method: 'POST', body: { reason } })),
   adminReported: () => (USE_MOCK ? mock.adminReported() : request('/admin/reported')),
+  adminStats: () => (USE_MOCK ? mock.adminStats() : request('/admin/stats')),
   restoreListing: (id) => (USE_MOCK ? mock.restoreListing(id) : request(`/admin/listings/${id}/restore`, { method: 'POST' })),
   adminDeleteListing: (id) => (USE_MOCK ? mock.adminDeleteListing(id) : request(`/admin/listings/${id}`, { method: 'DELETE' })),
 

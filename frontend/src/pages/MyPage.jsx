@@ -1,5 +1,6 @@
-/** SFR-001 마이페이지: 관심 매물(찜) · 최근 조회 · 내가 등록한 매물 */
+/** SFR-001 마이페이지: 관심 매물(찜) · 최근 조회 · 내가 등록한 매물(SFR-013 수정·삭제) */
 import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { getRecent } from '../lib/recent.js';
@@ -24,7 +25,11 @@ function ListingRows({ rows, empty, action }) {
 
 export default function MyPage() {
   const { user } = useAuth();
-  const [tab, setTab] = useState('fav');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [tab, setTab] = useState(location.state?.tab || 'fav');
+  const [notice, setNotice] = useState(location.state?.notice || null);
+  const [confirmDel, setConfirmDel] = useState(null); // 삭제 확인 중인 매물 id (브라우저 confirm 창 대신 버튼 2번 누르기)
   const [favs, setFavs] = useState(null);
   const [mine, setMine] = useState(null);
   const [error, setError] = useState(null);
@@ -32,12 +37,26 @@ export default function MyPage() {
 
   useEffect(() => {
     api.getFavorites().then(setFavs).catch((e) => { setFavs([]); setError(e.message); });
-    api.getMyListings().then(setMine).catch(() => setMine([])); // SFR-007 미완성이면 빈 목록
+    api.getMyListings().then(setMine).catch(() => setMine([]));
   }, []);
 
   const unfav = async (id) => {
     await api.removeFavorite(id);
     setFavs((f) => f.filter((x) => x.listing_id !== id));
+  };
+
+  const remove = async (id) => {
+    if (confirmDel !== id) { setConfirmDel(id); return; }
+    try {
+      await api.deleteListing(id);
+      setMine((m) => m.filter((x) => x.listing_id !== id));
+      setFavs((f) => f?.filter((x) => x.listing_id !== id));
+      setNotice('매물을 삭제했어요.');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setConfirmDel(null);
+    }
   };
 
   return (
@@ -49,13 +68,27 @@ export default function MyPage() {
         <button className={tab === 'recent' ? 'on' : ''} onClick={() => setTab('recent')}>최근 조회 {recent.length}</button>
         <button className={tab === 'mine' ? 'on' : ''} onClick={() => setTab('mine')}>내가 등록한 매물 {mine?.length ?? ''}</button>
       </div>
+      {notice && <p className="notice" onClick={() => setNotice(null)}>{notice}</p>}
       {error && <p className="error">{error}</p>}
       {tab === 'fav' && (
         <ListingRows rows={favs} empty="찜한 매물이 없어요."
           action={(l) => <button className="btn small outline" onClick={() => unfav(l.listing_id)}>찜 해제</button>} />
       )}
       {tab === 'recent' && <ListingRows rows={recent} empty="최근 본 매물이 없어요." />}
-      {tab === 'mine' && <ListingRows rows={mine} empty="등록한 매물이 없어요." />}
+      {tab === 'mine' && (
+        <>
+          <Link className="btn small" to="/listings/new">+ 새 매물 등록</Link>
+          <ListingRows rows={mine} empty="등록한 매물이 없어요."
+            action={(l) => (
+              <div className="row-btns">
+                <button className="btn small outline" onClick={() => navigate(`/listings/${l.listing_id}/edit`)}>수정</button>
+                <button className={`btn small ${confirmDel === l.listing_id ? 'danger' : 'outline'}`} onClick={() => remove(l.listing_id)}>
+                  {confirmDel === l.listing_id ? '정말 삭제' : '삭제'}
+                </button>
+              </div>
+            )} />
+        </>
+      )}
     </main>
   );
 }

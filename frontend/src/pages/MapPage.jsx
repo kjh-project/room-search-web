@@ -1,13 +1,16 @@
 /**
- * 메인 지도 화면: 중심지 검색·반경·필터(SFR-002 UI) + 지도(SFR-003) + 매물 상세/시세(SFR-005)
+ * 메인 지도 화면: 중심지 검색·반경·필터(SFR-004 UI) + 지도(SFR-005·006) + 매물 상세/시세(SFR-009·010)
+ * + AI 코멘트·체크리스트(SFR-007·008) + 허위 매물 신고(SFR-013)
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, USE_MOCK } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import KakaoMap from '../components/KakaoMap.jsx';
 import LayerToggle from '../components/LayerToggle.jsx';
 import PricePanel from '../components/PricePanel.jsx';
+import AiPanel from '../components/AiPanel.jsx';
+import ReportBox from '../components/ReportBox.jsx';
 import { track } from '../lib/analytics.js';
 import { formatDistance } from '../lib/geo.js';
 import { searchInfraWithSdk, searchKeyword } from '../lib/kakao.js';
@@ -41,6 +44,7 @@ export default function MapPage() {
   const [layers, setLayers] = useState({ listing: true, subway: true, convenience: true, mart: true });
   const [selectedId, setSelectedId] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [full, setFull] = useState(null); // GET /listings/:id (설명·사진·등록자)
   const [favIds, setFavIds] = useState(new Set());
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -61,6 +65,15 @@ export default function MapPage() {
   useEffect(() => {
     fetchInfra({ lat: center.lat, lng: center.lng, radius }).then(setInfra).catch(() => {});
   }, [center.lat, center.lng, radius]);
+
+  // 상세 정보(설명·사진·등록자) 불러오기
+  useEffect(() => {
+    setFull(null);
+    if (!detail) return;
+    let alive = true;
+    api.getListing(detail.listing_id).then((r) => alive && setFull(r)).catch(() => {});
+    return () => { alive = false; };
+  }, [detail]);
 
   // 찜 목록
   useEffect(() => {
@@ -92,6 +105,7 @@ export default function MapPage() {
     try {
       const r = await searchKeyword(query.trim());
       setResults(r);
+      track('search_center', { result_count: r.length }); // 검색어 자체는 보내지 않음
       if (!r.length) setMsg('검색 결과가 없어요.');
     } catch (err) {
       setMsg(err.message);
@@ -183,9 +197,16 @@ export default function MapPage() {
               <span>유형·면적</span><strong>{detail.room_type} · {detail.area}㎡</strong>
               {detail.distance_m != null && (<><span>중심지까지</span><strong>{formatDistance(detail.distance_m)}</strong></>)}
             </div>
-            <button className={`btn ${favIds.has(detail.listing_id) ? 'outline' : ''}`} onClick={() => toggleFav(detail)}>
-              {favIds.has(detail.listing_id) ? '♥ 찜 해제' : '♡ 찜하기'}
-            </button>
+            {full?.image_path && <img className="detail-img" src={full.image_path} alt={`${detail.title} 사진`} />}
+            {full?.description && <p className="desc">{full.description}</p>}
+            <div className="row-btns">
+              <button className={`btn ${favIds.has(detail.listing_id) ? 'outline' : ''}`} onClick={() => toggleFav(detail)}>
+                {favIds.has(detail.listing_id) ? '♥ 찜 해제' : '♡ 찜하기'}
+              </button>
+              {user && full && full.owner_id === user.id && (
+                <Link className="btn outline" to={`/listings/${detail.listing_id}/edit`}>내 매물 수정</Link>
+              )}
+            </div>
 
             <section className="infra-summary">
               <h3>주변 생활 인프라 <span className="muted">(반경 {formatDistance(radius)})</span></h3>
@@ -198,8 +219,9 @@ export default function MapPage() {
 
             <PricePanel listing={detail} />
 
-            {/* SFR-004 AI 코멘트(종환 님) 컴포넌트가 들어올 자리 */}
-            <div id="ai-comment-slot" />
+            <AiPanel listingId={detail.listing_id} />
+
+            {user && full && full.owner_id !== user.id && <ReportBox listingId={detail.listing_id} />}
           </div>
         ) : (
           <ul className="listing-list">

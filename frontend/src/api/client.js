@@ -5,7 +5,9 @@
  * ── 종환 님 backend 와 연결되는 API ──
  * GET  /api/listings?lat&lng&radius&maxRent&maxDeposit&roomType&sort
  *      → [{ id, title, address, lat, lng, lawd_cd, deposit, rent, area, room_type, distance }]
- * GET  /api/listings/mine (JWT)
+ * GET  /api/listings/mine (JWT), GET /api/listings/:id
+ * POST/PUT /api/listings (multipart), DELETE /api/listings/:id, POST /api/listings/:id/report
+ * GET  /api/ai/comment/:id, GET /api/ai/checklist/:id  (자세한 형식은 docs/api.md)
  * GET  /api/infra?lat&lng&radius  (서버에 없으면 브라우저 카카오 SDK 로 대체)
  *
  * ── 준희 담당 backend 라우트 ──
@@ -39,14 +41,15 @@ async function request(path, { method = 'GET', body, query } = {}) {
   const qs = query
     ? '?' + new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString()
     : '';
-  const headers = { 'Content-Type': 'application/json' };
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  const headers = isForm ? {} : { 'Content-Type': 'application/json' }; // multipart 는 브라우저가 boundary 포함해 설정
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const res = await fetch(`/api${path}${qs}`, {
     method,
     headers,
-    body: body ? JSON.stringify(body) : undefined,
+    body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
   });
   if (res.status === 401) tokenStore.clear(); // 만료된 토큰 정리
   if (!res.ok) {
@@ -84,4 +87,16 @@ export const api = {
 
   // SFR-002 price_cache → SFR-005 그래프
   getPriceTrend: (params) => (USE_MOCK ? mock.getPriceTrend(params) : request('/prices/trend', { query: params })),
+
+  // SFR-012·013 매물 등록·관리·신고 (종환 백엔드)
+  getListing: (id) => (USE_MOCK ? mock.getListing(id) : request(`/listings/${id}`).then(toListing)),
+  createListing: (form) => (USE_MOCK ? mock.createListing(form) : request('/listings', { method: 'POST', body: form })),
+  updateListing: (id, form) => (USE_MOCK ? mock.updateListing(id, form) : request(`/listings/${id}`, { method: 'PUT', body: form })),
+  deleteListing: (id) => (USE_MOCK ? mock.deleteListing(id) : request(`/listings/${id}`, { method: 'DELETE' })),
+  reportListing: (id, reason) =>
+    USE_MOCK ? mock.reportListing(id, reason) : request(`/listings/${id}/report`, { method: 'POST', body: { reason } }),
+
+  // SFR-007·008 AI 코멘트·체크리스트 (종환 백엔드, Gemini)
+  getAiComment: (id) => (USE_MOCK ? mock.getAiComment(id) : request(`/ai/comment/${id}`)),
+  getAiChecklist: (id) => (USE_MOCK ? mock.getAiChecklist(id) : request(`/ai/checklist/${id}`)),
 };

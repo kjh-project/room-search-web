@@ -2,7 +2,7 @@
  * 메인 지도 화면: 중심지 검색·반경·필터(SFR-004 UI) + 지도(SFR-005·006) + 매물 상세/시세(SFR-009·010)
  * + AI 코멘트·체크리스트(SFR-007·008) + 허위 매물 신고(SFR-013) + 집주인 문의 채팅(SFR-014)
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, USE_MOCK } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
@@ -11,7 +11,7 @@ import LayerToggle from '../components/LayerToggle.jsx';
 import PricePanel from '../components/PricePanel.jsx';
 import AiPanel from '../components/AiPanel.jsx';
 import ReportBox from '../components/ReportBox.jsx';
-import { track } from '../lib/analytics.js';
+import { distanceBand, rentBand, track } from '../lib/analytics.js';
 import { formatDistance } from '../lib/geo.js';
 import { searchInfraWithSdk, searchKeyword } from '../lib/kakao.js';
 import InfraChart from '../components/charts/InfraChart.jsx';
@@ -22,6 +22,8 @@ import { pushRecent } from '../lib/recent.js';
 const RADII = [500, 1000, 2000, 3000];
 
 // 주변 편의시설은 브라우저 카카오 SDK 로 바로 조회 (서버에 /api/infra 없음). 목업 모드만 mock 데이터 사용
+const DEFAULT_FILTERS = { maxRent: '', maxDeposit: '', roomType: '', sort: 'distance' };
+
 function fetchInfra(params) {
   return USE_MOCK ? api.getInfra(params) : searchInfraWithSdk(params);
 }
@@ -31,7 +33,7 @@ export default function MapPage() {
   const navigate = useNavigate();
   const [center, setCenter] = useState(DEFAULT_CENTER);
   const [radius, setRadius] = useState(1000);
-  const [filters, setFilters] = useState({ maxRent: '', maxDeposit: '', roomType: '', sort: 'distance' });
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [listings, setListings] = useState([]);
   const [infra, setInfra] = useState({ subway: [], convenience: [], mart: [] });
   const [layers, setLayers] = useState({ listing: true, subway: true, convenience: true, mart: true });
@@ -57,6 +59,28 @@ export default function MapPage() {
     fetchInfra({ lat: center.lat, lng: center.lng, radius }).then(setInfra).catch(() => {});
   }, [center.lat, center.lng, radius]);
 
+  // 필터 사용 기록 (입력 중 매번 보내지 않도록 1초 뒤 한 번). 금액은 구간으로만 보냄
+  const lastFilterSent = useRef(JSON.stringify(DEFAULT_FILTERS));
+  useEffect(() => {
+    const key = JSON.stringify(filters);
+    if (key === lastFilterSent.current) return undefined; // 처음 화면·같은 값이면 보내지 않음
+    const t = setTimeout(() => {
+      lastFilterSent.current = key;
+      track('apply_filter', {
+        room_type: filters.roomType || 'all', sort: filters.sort,
+        max_rent_band: filters.maxRent ? rentBand(filters.maxRent) : 'none',
+        has_max_deposit: filters.maxDeposit ? 'yes' : 'no',
+      });
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [filters]);
+
+  // 휴대폰(좁은 화면)에서는 상세가 지도 아래에 열리므로, 열리면 상세 위치로 스크롤
+  const detailRef = useRef(null);
+  useEffect(() => {
+    if (detail && window.innerWidth <= 760) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [detail]);
+
   // 상세 정보(설명·사진·등록자) 불러오기
   useEffect(() => {
     setFull(null);
@@ -80,12 +104,15 @@ export default function MapPage() {
     setSelectedId(l.listing_id);
     setDetail(l);
     pushRecent(l);
-    track('view_listing', { listing_id: l.listing_id });
+    track('view_listing', {
+      listing_id: l.listing_id, room_type: l.room_type, rent_band: rentBand(l.rent),
+      distance_band: distanceBand(l.distance_m), owner_verified: l.owner_verified ? 'yes' : 'no',
+    });
   }, []);
 
   const changeRadius = (r) => {
     setRadius(r);
-    track('change_radius', { radius: r });
+    track('change_radius', { radius: r, center: center.name });
   };
 
   const doSearch = async (e) => {
@@ -123,7 +150,7 @@ export default function MapPage() {
     setFavIds(next); // 낙관적 업데이트
     try {
       has ? await api.removeFavorite(l.listing_id) : await api.addFavorite(l.listing_id);
-      if (!has) track('add_favorite', { listing_id: l.listing_id });
+      track(has ? 'remove_favorite' : 'add_favorite', { listing_id: l.listing_id, room_type: l.room_type, rent_band: rentBand(l.rent) });
     } catch (e) {
       setFavIds(favIds); // 실패 시 되돌림
       setMsg(`찜 처리 실패: ${e.message}`);
@@ -211,7 +238,7 @@ export default function MapPage() {
         {msg && <p className="error" onClick={() => setMsg(null)}>{msg}</p>}
 
         {detail ? (
-          <div className="detail">
+          <div className="detail" ref={detailRef}>
             <button className="link" onClick={() => setDetail(null)}>← 목록으로</button>
             <h2>{detail.title}</h2>
             {(full?.owner_verified ?? detail.owner_verified)

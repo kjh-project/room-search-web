@@ -142,3 +142,24 @@ DB: `schema-verify.sql` 실행 필요 (schema.sql → schema-ai.sql → schema-c
 - `GET /api/listings`, `GET /api/listings/:id`: `owner_verified`(인증 집주인 여부) 추가
 - 신고 3건 이상(`REPORT_HIDE_THRESHOLD`) 매물은 `GET /api/listings`에서 빠지고, `GET /api/listings/:id`는 등록자·관리자가 아니면 404
 - `GET /api/listings/mine`: `hidden` 필드 추가 (내 매물이 숨김 처리됐는지)
+
+---
+
+## 매물 등록 심사 (준희)
+
+새로 등록하거나 수정한 매물은 **관리자 승인 후에만** 목록·지도에 공개된다. (관리자가 직접 올린 매물은 바로 승인)
+DB: `schema-verify.sql` 의 `listing_reviews` 테이블 (`sudo update` 가 자동 실행). 이 표에 행이 없는 기존 매물은 승인된 것으로 본다.
+
+| 메서드 | 경로 | 권한 | 설명 |
+|---|---|---|---|
+| GET | `/api/admin/listings?status=pending` | 관리자 | 심사 목록 (pending·approved·rejected). 사진, 가격, 지역 평균 월세(`area_avg_rent`), 등록자, 인증 여부 포함 |
+| POST | `/api/admin/listings/:id/approve` | 관리자 | 승인 → 지도에 공개 · 이미 처리됐으면 409 |
+| POST | `/api/admin/listings/:id/reject` | 관리자 | `{reason}` 필수 → 등록자 마이페이지에 사유 표시 |
+
+**기존 API 변경**
+- `POST /api/listings` 응답에 `review_status` (`pending` / 관리자는 `approved`)
+- `PUT /api/listings/:id` 응답에 `review_status` — 수정하면 다시 `pending`
+- `GET /api/listings` : 승인된 매물만
+- `GET /api/listings/:id` : 심사 전·반려 매물은 등록자·관리자만 (그 외 404), `review_status` 포함
+- `GET /api/listings/mine` : `review_status`, `review_reason` 포함
+- 승인 전 매물은 다른 사용자가 찜(404)·문의(400) 불가

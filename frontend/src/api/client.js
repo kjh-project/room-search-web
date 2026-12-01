@@ -133,6 +133,10 @@ export const api = {
   approveVerification: (id) => (USE_MOCK ? mock.approveVerification(id) : request(`/admin/verifications/${id}/approve`, { method: 'POST' })),
   rejectVerification: (id, reason) => (USE_MOCK ? mock.rejectVerification(id, reason)
     : request(`/admin/verifications/${id}/reject`, { method: 'POST', body: { reason } })),
+  adminListings: (status) => (USE_MOCK ? mock.adminListings(status) : request('/admin/listings', { query: { status } })),
+  approveListing: (id) => (USE_MOCK ? mock.approveListing(id) : request(`/admin/listings/${id}/approve`, { method: 'POST' })),
+  rejectListing: (id, reason) => (USE_MOCK ? mock.rejectListing(id, reason)
+    : request(`/admin/listings/${id}/reject`, { method: 'POST', body: { reason } })),
   adminReported: () => (USE_MOCK ? mock.adminReported() : request('/admin/reported')),
   restoreListing: (id) => (USE_MOCK ? mock.restoreListing(id) : request(`/admin/listings/${id}/restore`, { method: 'POST' })),
   adminDeleteListing: (id) => (USE_MOCK ? mock.adminDeleteListing(id) : request(`/admin/listings/${id}`, { method: 'DELETE' })),

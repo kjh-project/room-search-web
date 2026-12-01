@@ -100,8 +100,9 @@ export default function ListingFormPage() {
     setSaving(true);
     try {
       if (isEdit) {
-        await api.updateListing(id, form);
-        navigate('/mypage', { state: { tab: 'mine', notice: '매물을 수정했어요.' } });
+        const r = await api.updateListing(id, form);
+        navigate('/mypage', { state: { tab: 'mine', notice: r?.review_status === 'pending'
+          ? '매물을 수정했어요. 관리자 심사 후 지도에 다시 공개돼요.' : '매물을 수정했어요.' } });
       } else {
         const r = await api.createListing(form);
         track('submit_listing', { room_type: values.room_type, has_image: !!image });
@@ -119,6 +120,9 @@ export default function ListingFormPage() {
       <main className="form-page">
         <div className="card wide">
           <h1>매물을 등록했어요 🎉</h1>
+          {done.review_status === 'pending' && (
+            <p className="notice">⏳ 관리자 심사 후 지도에 공개돼요. 심사 결과는 마이페이지 → 내가 등록한 매물에서 확인할 수 있어요.</p>
+          )}
           {done.warning
             ? <p className="warning">⚠️ {done.warning} 금액을 다시 확인해 주세요. 마이페이지에서 수정할 수 있어요.</p>
             : <p className="muted">입력한 월세가 지역 시세 범위 안에 있어요.</p>}

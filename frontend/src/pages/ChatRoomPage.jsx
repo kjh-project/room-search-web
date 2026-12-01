@@ -137,11 +137,11 @@ export default function ChatRoomPage() {
           maxLength={MAX_LEN}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)"
+          placeholder="메시지를 입력하세요"
         />
         <button className="btn" disabled={!text.trim() || sending}>전송</button>
       </form>
-      <p className="footnote chat-note">새 메시지는 3초마다 확인해요. 계약금 송금 요청 등 금전 거래는 직접 만나 확인한 뒤 진행하세요.</p>
+      <p className="footnote chat-note">Enter 전송 · Shift+Enter 줄바꿈 · 새 메시지는 3초마다 확인해요. 계약금 송금 요청 등 금전 거래는 직접 만나 확인한 뒤 진행하세요.</p>
     </main>
   );
 }

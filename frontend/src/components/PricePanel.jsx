@@ -36,6 +36,13 @@ export default function PricePanel({ listing }) {
   const rentCmp = avg ? comparePrice(listing.rent, avg.avgRent) : null;
   const depCmp = avg ? comparePrice(listing.deposit, avg.avgDeposit) : null;
 
+  // 시세 판정 결과 기록: 사용자들이 '싼 매물/비싼 매물' 중 무엇을 더 많이 보는지
+  const verdictKey = rentCmp ? `${listing.listing_id}:${rentCmp.direction}` : null;
+  useEffect(() => {
+    if (!verdictKey) return;
+    track('view_price_verdict', { verdict: rentCmp.direction, pct_band: rentCmp.pct < 10 ? '~10%' : rentCmp.pct < 30 ? '10~30%' : '30%+' });
+  }, [verdictKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <section className="price-panel">
       <div className="panel-head">

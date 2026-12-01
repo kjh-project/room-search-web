@@ -51,7 +51,7 @@ let favorites = new Set([2, 5, 7]); // 7번은 신고 누적 숨김 매물 (찜 
 export async function getListings({ lat, lng, radius, maxRent, maxDeposit, roomType, sort = 'distance' }) {
   await wait();
   let rows = LISTINGS.map((l) => ({ ...withFlags(l), distance_m: Math.round(haversine(lat, lng, l.lat, l.lng)) }))
-    .filter((l) => !l.hidden) // 신고 누적 매물은 목록에서 숨김
+    .filter((l) => !l.hidden && l.review_status === 'approved') // 신고 누적·심사 전 매물은 목록에서 숨김
     .filter((l) => l.distance_m <= radius)
     .filter((l) => !maxRent || l.rent <= Number(maxRent))
     .filter((l) => !maxDeposit || l.deposit <= Number(maxDeposit))
@@ -133,7 +133,9 @@ export async function createListing(form) {
   const r = Number(b.rent);
   const warning = r > avg * 1.5 ? `입력한 월세가 지역 평균(약 ${avg}만원)보다 매우 높습니다.`
     : r < avg * 0.5 ? `입력한 월세가 지역 평균(약 ${avg}만원)보다 매우 낮습니다.` : null;
-  return { id, warning };
+  // 시연용: 목업 사용자는 관리자지만, 심사 흐름을 보여 주려고 목업에서는 항상 '심사 대기'로 시작
+  reviews.set(id, { status: 'pending', reason: null, submitted_at: new Date().toISOString() });
+  return { id, warning, review_status: 'pending' };
 }
 
 export async function updateListing(id, form) {
@@ -145,7 +147,8 @@ export async function updateListing(id, form) {
   for (const k of ['deposit', 'rent', 'area']) if (b[k] !== undefined) b[k] = Number(b[k]);
   if (b.contact_public !== undefined) b.contact_public = Number(b.contact_public);
   Object.assign(l, b);
-  return { ok: true };
+  reviews.set(l.listing_id, { status: 'pending', reason: null, submitted_at: new Date().toISOString() });
+  return { ok: true, review_status: 'pending' };
 }
 
 export async function deleteListing(id) {
@@ -316,7 +319,11 @@ let verifications = [{
 function withFlags(l) {
   const n = reportCounts.get(l.listing_id) || 0;
   const verified = verifiedOwners.has(l.owner_id) || (l.owner_id === MOCK_USER.id && myVerification.status === 'approved');
-  return { ...l, report_count: n, hidden: n >= REPORT_HIDE, owner_verified: verified };
+  const rv = reviews.get(l.listing_id);
+  return {
+    ...l, report_count: n, hidden: n >= REPORT_HIDE, owner_verified: verified,
+    review_status: rv ? rv.status : 'approved', review_reason: rv ? rv.reason : null,
+  };
 }
 
 export async function getMyVerification() { await wait(100); return myVerification; }
@@ -391,4 +398,35 @@ export async function adminDeleteListing(id) {
   if (LISTINGS.length === before) throw fail(404, '매물을 찾을 수 없습니다.');
   reportCounts.delete(Number(id)); favorites.delete(Number(id));
   return { ok: true };
+}
+
+// ---- 매물 등록 심사 (목업) ----
+// 시연용으로 다른 집주인이 올린 심사 대기 매물 1개를 넣어 둔다 (24번 매물)
+const reviews = new Map([[24, { status: 'pending', reason: null, submitted_at: '2026-11-30T09:00:00Z' }]]);
+
+export async function adminListings(status = 'pending') {
+  await wait();
+  return LISTINGS.filter((l) => reviews.get(l.listing_id)?.status === status).map((l) => {
+    const rv = reviews.get(l.listing_id);
+    return {
+      id: l.listing_id, title: l.title, address: l.address, deposit: l.deposit, rent: l.rent, area: l.area,
+      room_type: l.room_type, description: l.description, image_path: l.image_path, owner_id: l.owner_id,
+      owner_nickname: l.owner_id === MOCK_USER.id ? MOCK_USER.nickname : `집주인 ${l.owner_id}`,
+      owner_verified: withFlags(l).owner_verified, status: rv.status, reject_reason: rv.reason,
+      submitted_at: rv.submitted_at, reviewed_at: rv.reviewed_at || null, area_avg_rent: 44,
+    };
+  });
+}
+function reviewListingMock(id, status, reason) {
+  const rv = reviews.get(Number(id));
+  if (!rv) throw fail(404, '심사 대기 중인 매물이 아닙니다.');
+  if (rv.status !== 'pending') throw fail(409, '이미 처리된 매물입니다.');
+  Object.assign(rv, { status, reason, reviewed_at: new Date().toISOString() });
+  return { ok: true, status };
+}
+export async function approveListing(id) { await wait(); return reviewListingMock(id, 'approved', null); }
+export async function rejectListing(id, reason) {
+  await wait();
+  if (!String(reason || '').trim()) throw fail(400, '반려 사유를 입력해주세요.');
+  return reviewListingMock(id, 'rejected', String(reason).trim());
 }

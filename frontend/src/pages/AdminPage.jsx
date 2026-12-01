@@ -1,6 +1,7 @@
 /** 관리자: 집주인 인증 심사 + 신고된 매물 관리 (허위 매물 대응) */
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client.js';
+import { track } from '../lib/analytics.js';
 
 const STATUS = { pending: '심사 대기', approved: '승인', rejected: '반려' };
 const fmt = (d) => (d ? new Date(d).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) : '');
@@ -25,13 +26,14 @@ function Verifications({ setNotice, setError }) {
     try { setDoc({ id, url: await api.adminVerificationDocUrl(id) }); } catch (e) { setError(e.message); }
   };
   const approve = async (v) => {
-    try { await api.approveVerification(v.id); setNotice(`${v.nickname} 님을 인증 집주인으로 승인했어요.`); setDoc(null); load(); }
+    try { await api.approveVerification(v.id); track('review_verification', { result: 'approved' }); setNotice(`${v.nickname} 님을 인증 집주인으로 승인했어요.`); setDoc(null); load(); }
     catch (e) { setError(e.message); }
   };
   const reject = async (v) => {
     if (!reason.trim()) return setError('반려 사유를 입력해주세요.');
     try {
       await api.rejectVerification(v.id, reason.trim());
+      track('review_verification', { result: 'rejected' });
       setNotice(`${v.nickname} 님의 신청을 반려했어요.`); setRejecting(null); setReason(''); setDoc(null); load();
     } catch (e) { setError(e.message); }
   };
@@ -85,6 +87,87 @@ function Verifications({ setNotice, setError }) {
   );
 }
 
+// ---- 매물 등록 심사: 승인해야 지도에 공개 ----
+function ListingReviews({ setNotice, setError, onCount }) {
+  const [status, setStatus] = useState('pending');
+  const [rows, setRows] = useState(null);
+  const [rejecting, setRejecting] = useState(null);
+  const [reason, setReason] = useState('');
+
+  const load = useCallback(() => {
+    setRows(null);
+    api.adminListings(status).then((r) => { setRows(r); if (status === 'pending') onCount?.(r.length); })
+      .catch((e) => { setRows([]); setError(e.message); });
+  }, [status, setError, onCount]);
+  useEffect(load, [load]);
+
+  const approve = async (l) => {
+    try { await api.approveListing(l.id); track('review_listing', { result: 'approved' }); setNotice(`'${l.title}' 매물을 승인했어요. 이제 지도에 보여요.`); load(); }
+    catch (e) { setError(e.message); }
+  };
+  const reject = async (l) => {
+    if (!reason.trim()) return setError('반려 사유를 입력해주세요.');
+    try {
+      await api.rejectListing(l.id, reason.trim());
+      track('review_listing', { result: 'rejected' });
+      setNotice(`'${l.title}' 매물을 반려했어요. 등록자에게 사유가 보여요.`); setRejecting(null); setReason(''); load();
+    } catch (e) { setError(e.message); }
+  };
+  const vsAvg = (l) => {
+    if (!l.area_avg_rent) return null;
+    const pct = Math.round(((l.rent - l.area_avg_rent) / l.area_avg_rent) * 100);
+    return `지역 평균 ${l.area_avg_rent}만원 대비 ${pct > 0 ? '+' : ''}${pct}%`;
+  };
+
+  return (
+    <>
+      <div className="seg">
+        {Object.entries(STATUS).map(([k, v]) => (
+          <button key={k} className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>{v}</button>
+        ))}
+      </div>
+      {!rows ? <p className="muted">불러오는 중…</p> : !rows.length ? <p className="muted">{STATUS[status]} 매물이 없어요.</p> : (
+        <ul className="rows admin-rows">
+          {rows.map((l) => (
+            <li key={l.id}>
+              <div className="review-card">
+                {l.image_path
+                  ? <img className="review-thumb" src={l.image_path} alt="" />
+                  : <span className="review-thumb empty">사진 없음</span>}
+                <div>
+                  <strong>{l.title}</strong>{' '}
+                  {l.owner_verified ? <span className="verified-badge small">✔ 인증</span> : <span className="tag">미인증 집주인</span>}
+                  <span className="muted">{l.address}</span>
+                  <span>{l.room_type} · {l.area}㎡ · 보증금 {Number(l.deposit).toLocaleString()} / 월세 {l.rent}만원
+                    {vsAvg(l) && <span className="muted"> ({vsAvg(l)})</span>}</span>
+                  {l.description && <span className="note">{l.description}</span>}
+                  <span className="muted">등록자 {l.owner_nickname} · {fmt(l.submitted_at)} 신청{l.reviewed_at && ` · ${fmt(l.reviewed_at)} 처리`}</span>
+                  {l.reject_reason && <span className="error-text">반려 사유: {l.reject_reason}</span>}
+                  {rejecting === l.id && (
+                    <div className="reject-box">
+                      <input autoFocus value={reason} maxLength={200} placeholder="반려 사유 (등록자에게 보여요)"
+                        onChange={(e) => setReason(e.target.value)} />
+                      <button className="btn small danger" onClick={() => reject(l)}>반려 확정</button>
+                      <button className="btn small outline" onClick={() => { setRejecting(null); setReason(''); }}>취소</button>
+                    </div>
+                  )}
+                </div>
+              </div>
+              {l.status === 'pending' && (
+                <div className="row-btns">
+                  <button className="btn small" onClick={() => approve(l)}>승인 · 공개</button>
+                  <button className="btn small outline" onClick={() => setRejecting(l.id)}>반려</button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="footnote">새로 등록되거나 수정된 매물은 여기서 승인해야 지도에 보여요. 반려된 매물은 등록자가 고쳐서 다시 올리면 심사 대기로 돌아와요.</p>
+    </>
+  );
+}
+
 function Reported({ setNotice, setError }) {
   const [rows, setRows] = useState(null);
   const [confirmDel, setConfirmDel] = useState(null);
@@ -94,12 +177,12 @@ function Reported({ setNotice, setError }) {
   useEffect(load, [load]);
 
   const restore = async (l) => {
-    try { await api.restoreListing(l.id); setNotice(`'${l.title}' 신고 기록을 지우고 다시 노출했어요.`); load(); }
+    try { await api.restoreListing(l.id); track('moderate_listing', { action: 'restore' }); setNotice(`'${l.title}' 신고 기록을 지우고 다시 노출했어요.`); load(); }
     catch (e) { setError(e.message); }
   };
   const remove = async (l) => {
     if (confirmDel !== l.id) return setConfirmDel(l.id);
-    try { await api.adminDeleteListing(l.id); setNotice(`'${l.title}' 매물을 삭제했어요.`); setConfirmDel(null); load(); }
+    try { await api.adminDeleteListing(l.id); track('moderate_listing', { action: 'delete' }); setNotice(`'${l.title}' 매물을 삭제했어요.`); setConfirmDel(null); load(); }
     catch (e) { setError(e.message); }
   };
 
@@ -131,7 +214,9 @@ function Reported({ setNotice, setError }) {
 }
 
 export default function AdminPage() {
-  const [tab, setTab] = useState('verify');
+  const [tab, setTab] = useState('listings');
+  const [pendingCount, setPendingCount] = useState(null);
+  useEffect(() => { api.adminListings('pending').then((r) => setPendingCount(r.length)).catch(() => {}); }, []);
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
   const say = useCallback((m) => { setNotice(m); setError(null); }, []);
@@ -140,12 +225,17 @@ export default function AdminPage() {
     <main className="mypage admin-page">
       <h1>관리자</h1>
       <div className="tabs">
+        <button className={tab === 'listings' ? 'on' : ''} onClick={() => setTab('listings')}>
+          매물 심사{pendingCount ? ` ${pendingCount}` : ''}
+        </button>
         <button className={tab === 'verify' ? 'on' : ''} onClick={() => setTab('verify')}>집주인 인증 심사</button>
         <button className={tab === 'reported' ? 'on' : ''} onClick={() => setTab('reported')}>신고된 매물</button>
       </div>
       {notice && <p className="notice" onClick={() => setNotice(null)}>{notice}</p>}
       {error && <p className="error" onClick={() => setError(null)}>{error}</p>}
-      {tab === 'verify' ? <Verifications setNotice={say} setError={oops} /> : <Reported setNotice={say} setError={oops} />}
+      {tab === 'listings' && <ListingReviews setNotice={say} setError={oops} onCount={setPendingCount} />}
+      {tab === 'verify' && <Verifications setNotice={say} setError={oops} />}
+      {tab === 'reported' && <Reported setNotice={say} setError={oops} />}
     </main>
   );
 }

@@ -9,6 +9,9 @@
  *   GET  /api/admin/verifications/:id/doc      증빙 서류 파일 (관리자만 볼 수 있음)
  *   POST /api/admin/verifications/:id/approve
  *   POST /api/admin/verifications/:id/reject   { reason }
+ *   GET  /api/admin/listings?status=pending     매물 등록 심사 목록 (pending|approved|rejected)
+ *   POST /api/admin/listings/:id/approve        매물 승인 → 지도에 공개
+ *   POST /api/admin/listings/:id/reject         { reason } 매물 반려 (등록자가 수정하면 다시 심사)
  *   GET  /api/admin/reported                    신고된 매물 목록 (3건 이상은 hidden: true)
  *   POST /api/admin/listings/:id/restore        신고 기록 초기화 → 다시 노출
  *   DELETE /api/admin/listings/:id              허위 매물 삭제
@@ -21,7 +24,7 @@ const crypto = require('crypto');
 const db = require('../db');
 const auth = require('../middleware/auth');
 const { removeUploadedFile } = require('../utils/files');
-const { REPORT_HIDE_THRESHOLD, isAdmin } = require('../utils/verify');
+const { REPORT_HIDE_THRESHOLD, isAdmin, ownerVerifiedSql } = require('../utils/verify');
 
 const router = express.Router();
 // async 핸들러 오류를 에러 처리기로 넘김 (Express 4 는 자동으로 안 잡아 줌 → 서버가 죽는 것 방지)
@@ -141,6 +144,44 @@ router.post('/admin/verifications/:id/reject', admin, (req, res, next) => {
   const reason = String((req.body && req.body.reason) || '').trim().slice(0, 200);
   if (!reason) return res.status(400).json({ error: '반려 사유를 입력해주세요.' });
   review(req, res, 'rejected', reason).catch(next);
+});
+
+// ---- 관리자: 매물 등록 심사 ----
+router.get('/admin/listings', admin, a(async (req, res) => {
+  const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
+  const [rows] = await db.query(
+    `SELECT l.id, l.title, l.address, l.deposit, l.rent, l.area, l.room_type, l.description, l.image_path,
+            l.owner_id, u.nickname AS owner_nickname, ${ownerVerifiedSql('l')},
+            r.status, r.reject_reason, r.submitted_at, r.reviewed_at,
+            (SELECT ROUND(SUM(p.avg_rent * p.sample_count) / SUM(p.sample_count), 1) FROM price_cache p
+             WHERE p.lawd_cd = l.lawd_cd
+               AND p.deal_ym >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 12 MONTH), '%Y%m')) AS area_avg_rent
+     FROM listing_reviews r
+     JOIN listings l ON l.id = r.listing_id
+     JOIN users u ON u.id = l.owner_id
+     WHERE r.status = ?
+     ORDER BY r.submitted_at ${status === 'pending' ? 'ASC' : 'DESC'} LIMIT 100`, [status]);
+  res.json(rows.map((r) => ({ ...r, owner_verified: !!r.owner_verified })));
+}));
+
+async function reviewListing(req, res, status, reason) {
+  const [r] = await db.query(
+    `UPDATE listing_reviews SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = NOW()
+     WHERE listing_id = ? AND status = 'pending'`,
+    [status, reason, req.user.id, req.params.id]);
+  if (r.affectedRows) return res.json({ ok: true, status });
+  const [rows] = await db.query('SELECT status FROM listing_reviews WHERE listing_id = ?', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: '심사 대기 중인 매물이 아닙니다.' });
+  res.status(409).json({ error: '이미 처리된 매물입니다.' });
+}
+
+router.post('/admin/listings/:id/approve', admin, (req, res, next) =>
+  reviewListing(req, res, 'approved', null).catch(next));
+
+router.post('/admin/listings/:id/reject', admin, (req, res, next) => {
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, 200);
+  if (!reason) return res.status(400).json({ error: '반려 사유를 입력해주세요.' });
+  reviewListing(req, res, 'rejected', reason).catch(next);
 });
 
 // ---- 관리자: 신고된 매물 ----

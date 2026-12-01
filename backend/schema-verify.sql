@@ -28,3 +28,17 @@ CREATE TABLE IF NOT EXISTS landlord_verifications (
   INDEX idx_user (user_id, id),
   INDEX idx_status (status, id)
 );
+
+-- 매물 등록 심사 (준희): 새로 등록·수정한 매물은 pending 으로 시작하고 관리자가 승인해야 지도에 공개된다.
+-- 이 표에 행이 없는 매물(심사 기능 이전에 등록된 매물)은 승인된 것으로 본다.
+CREATE TABLE IF NOT EXISTS listing_reviews (
+  listing_id    BIGINT PRIMARY KEY,
+  status        VARCHAR(10) NOT NULL DEFAULT 'pending', -- pending | approved | rejected
+  reject_reason VARCHAR(200),
+  reviewed_by   BIGINT,
+  reviewed_at   DATETIME,
+  submitted_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (listing_id) REFERENCES listings(id) ON DELETE CASCADE,
+  FOREIGN KEY (reviewed_by) REFERENCES users(id),
+  INDEX idx_status (status, submitted_at)
+);

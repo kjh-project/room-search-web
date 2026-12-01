@@ -55,7 +55,10 @@ export default function App() {
             <>
               <ChatBadge />
               {user.is_admin && <Link to="/admin">관리자</Link>}
-              <Link to="/mypage">{user.nickname} 님</Link>
+              <Link to="/mypage">
+                <span className="only-wide">{user.nickname} 님</span>
+                <span className="only-narrow">내 정보</span>
+              </Link>
               <button className="link" onClick={logout}>로그아웃</button>
             </>
           ) : (

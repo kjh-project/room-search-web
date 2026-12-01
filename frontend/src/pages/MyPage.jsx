@@ -16,6 +16,10 @@ function ListingRows({ rows, empty, action, hiddenText = '신고 누적으로 �
           <div>
             <strong>{l.title}</strong>
             {l.hidden && <span className="tag danger">{hiddenText}</span>}
+            {l.review_status === 'pending' && <span className="tag warn">⏳ 관리자 심사 중 · 승인되면 지도에 공개돼요</span>}
+            {l.review_status === 'rejected' && (
+              <span className="tag danger">반려됨: {l.review_reason || '사유 없음'} · 수정하면 다시 심사돼요</span>
+            )}
             <span className="muted">{l.room_type} · 보증금 {Number(l.deposit).toLocaleString()} / 월세 {l.rent}만원</span>
           </div>
           {action?.(l)}

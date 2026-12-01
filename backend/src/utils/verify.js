@@ -21,4 +21,35 @@ async function isVerified(userId) {
   return rows.length > 0;
 }
 
-module.exports = { REPORT_HIDE_THRESHOLD, ownerVerifiedSql, isAdmin, isVerified };
+// ---- 매물 등록 심사 ----
+// WHERE 절용: 승인된(또는 심사 기능 이전의) 매물만
+const approvedSql = (alias = 'listings') =>
+  `NOT EXISTS (SELECT 1 FROM listing_reviews lr WHERE lr.listing_id = ${alias}.id AND lr.status <> 'approved')`;
+
+// SELECT 절용: 심사 상태와 반려 사유 (행이 없으면 NULL → 승인으로 취급)
+const reviewColsSql = (alias = 'listings') =>
+  `(SELECT lr.status FROM listing_reviews lr WHERE lr.listing_id = ${alias}.id) AS review_status,
+   (SELECT lr.reject_reason FROM listing_reviews lr WHERE lr.listing_id = ${alias}.id) AS review_reason`;
+
+async function reviewStatus(listingId) {
+  const [rows] = await db.query('SELECT status FROM listing_reviews WHERE listing_id = ?', [listingId]);
+  return rows.length ? rows[0].status : 'approved';
+}
+
+/** 등록·수정 후 심사 요청. 관리자가 올린 매물은 바로 승인. 반환: 'pending' | 'approved' */
+async function submitForReview(listingId, userId) {
+  const admin = await isAdmin(userId);
+  const status = admin ? 'approved' : 'pending';
+  await db.query(
+    `INSERT INTO listing_reviews (listing_id, status, reviewed_by, reviewed_at, submitted_at)
+     VALUES (?, ?, ?, ?, NOW())
+     ON DUPLICATE KEY UPDATE status = VALUES(status), reject_reason = NULL,
+       reviewed_by = VALUES(reviewed_by), reviewed_at = VALUES(reviewed_at), submitted_at = NOW()`,
+    [listingId, status, admin ? userId : null, admin ? new Date() : null]);
+  return status;
+}
+
+module.exports = {
+  REPORT_HIDE_THRESHOLD, ownerVerifiedSql, isAdmin, isVerified,
+  approvedSql, reviewColsSql, reviewStatus, submitForReview,
+};

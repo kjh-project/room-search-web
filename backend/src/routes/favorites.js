@@ -7,7 +7,7 @@
 const express = require('express');
 const db = require('../db');
 const auth = require('../middleware/auth');
-const { REPORT_HIDE_THRESHOLD } = require('../utils/verify');
+const { REPORT_HIDE_THRESHOLD, reviewStatus } = require('../utils/verify');
 
 const router = express.Router();
 router.use(auth);
@@ -43,6 +43,7 @@ router.post('/:listingId', async (req, res) => {
   const id = parseId(req, res);
   if (!id) return;
   try {
+    if ((await reviewStatus(id)) !== 'approved') return res.status(404).json({ error: '아직 공개되지 않은 매물입니다.' });
     await db.query('INSERT IGNORE INTO favorites (user_id, listing_id) VALUES (?, ?)', [req.user.id, id]);
     res.status(204).end();
   } catch (e) {

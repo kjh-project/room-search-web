@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const db = require('../db');
 const { generateText } = require('../utils/gemini');
 const { countNearby } = require('../utils/infra');
+const { REPORT_HIDE_THRESHOLD, approvedSql } = require('../utils/verify');
 
 const router = express.Router();
 const TTL_DAYS = 7;
@@ -32,7 +33,9 @@ async function loadListing(req, res) {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: '잘못된 매물 번호입니다.' }); return null; }
   const [rows] = await db.query(
-    'SELECT id, title, address, lat, lng, lawd_cd, deposit, rent, area, room_type FROM listings WHERE id = ?', [id]);
+    // 공개된 매물만 (심사 전·반려·신고 누적 매물은 AI 분석도 막아 정보 노출과 API 사용량 낭비 방지)
+    `SELECT id, title, address, lat, lng, lawd_cd, deposit, rent, area, room_type FROM listings
+     WHERE id = ? AND report_count < ? AND ${approvedSql()}`, [id, REPORT_HIDE_THRESHOLD]);
   if (!rows.length) { res.status(404).json({ error: '매물을 찾을 수 없습니다.' }); return null; }
   return rows[0];
 }

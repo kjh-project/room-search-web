@@ -87,9 +87,10 @@ EOF
 ln -sf /etc/nginx/sites-available/roomsearch /etc/nginx/sites-enabled/roomsearch
 rm -f /etc/nginx/sites-enabled/default
 nginx -t && systemctl reload nginx
+bash "$APP/deploy/harden.sh" || echo '보안 보강(harden.sh) 실패 — 나중에 sudo harden 으로 다시 실행'
 
 # ---- 서버에서 쓸 도우미 스크립트 바로가기 ----
-for s in setup-keys.sh https.sh make-admin.sh update.sh; do
+for s in setup-keys.sh https.sh make-admin.sh update.sh harden.sh; do
   [ -f "$APP/deploy/$s" ] && chmod +x "$APP/deploy/$s" && ln -sf "$APP/deploy/$s" /usr/local/bin/${s%.sh}
 done
 

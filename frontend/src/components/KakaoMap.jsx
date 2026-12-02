@@ -159,8 +159,8 @@ export default function KakaoMap({
       <div ref={boxRef} className="map" />
       {!error && layers.listing && listings.length > 0 && (
         <div className="pin-legend" aria-label="매물 핀 색 안내">
-          <span><i style={{ background: '#f08c00' }} />매물 인증</span>
-          <span><i style={{ background: 'var(--blue)' }} />사용자 인증</span>
+          <span><i style={{ background: 'var(--blue)' }} />매물 인증</span>
+          <span><i style={{ background: '#f5b400' }} />사용자 인증</span>
           <span><i style={{ background: '#868e96' }} />미인증</span>
         </div>
       )}

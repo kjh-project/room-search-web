@@ -19,6 +19,7 @@
 | `share_listing` | 매물 링크 공유 버튼 | method (`copy` 복사 / `share` 휴대폰 공유 창) |
 | `open_shared_listing` | 공유 링크로 들어옴 | result (`ok` / `not_found`) |
 | `compare_listings` | 찜 매물 비교표 열기 | count (2·3) |
+| `welcome_show` / `welcome_pick` / `welcome_skip` / `welcome_reopen` | 첫 방문 환영 카드 표시·학교 선택·닫기·다시 열기 | center (welcome_pick) |
 | `review_listing_verification` | 관리자 매물 인증 승인·반려 | result |
 | `view_price_verdict` | 시세 판정 표시 | verdict (cheaper·similar·pricier), pct_band |
 | `change_price_period` | 시세 기간 6/12개월 | months |

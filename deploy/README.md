@@ -18,6 +18,7 @@
 | `sudo update` | GitHub 최신 코드 받기 → 새 스키마 → 빌드 → 재시작 |
 | `sudo setup-keys` | 키 다시 입력/추가 (빈칸 Enter = 기존 값 유지) |
 | `sudo make-admin` | 가입한 사용자 중 관리자 지정 |
+| `sudo harden` (또는 `sudo bash /opt/roomsearch/deploy/harden.sh`) | 보안 보강: 요청 횟수 제한(로그인·신고·API) + 보안 헤더 + nginx 버전 숨김. 여러 번 실행해도 같음 |
 | `pm2 logs roomsearch-api` | 백엔드 로그 보기 |
 
 ## 키를 넣어야 하는 콘솔 설정
@@ -27,3 +28,8 @@
   승인된 리디렉션 URI `https://roomsearch.duckdns.org/oauth/google`
 
 키·비밀번호는 GitHub 에 올리지 말고 서버 `.env` 에만 둡니다.
+
+## 보안 그룹 (2026-12-02 변경)
+- 80·443: 전체 허용 (웹 접속)
+- 22(SSH): **EC2 Instance Connect 접두사 목록(com.amazonaws.ap-northeast-2.ec2-instance-connect)만 허용** — 브라우저 터미널(EC2 Instance Connect)로만 접속 가능.
+  내 PC에서 키 파일로 직접 SSH 하려면 보안 그룹에 "내 IP"로 22번 규칙을 잠깐 추가한다.

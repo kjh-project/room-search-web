@@ -22,6 +22,9 @@
  *   GET  /api/admin/listing-verifications/:id/doc
  *   POST /api/admin/listing-verifications/:id/approve
  *   POST /api/admin/listing-verifications/:id/reject   { reason }
+ *
+ * [관리자 요약]
+ *   GET  /api/admin/stats   회원 수·공개 매물·심사/인증 대기·신고 숨김 건수 (관리자 첫 화면 카드)
  */
 const express = require('express');
 const multer = require('multer');
@@ -31,7 +34,7 @@ const crypto = require('crypto');
 const db = require('../db');
 const auth = require('../middleware/auth');
 const { removeUploadedFile } = require('../utils/files');
-const { REPORT_HIDE_THRESHOLD, isAdmin, ownerVerifiedSql } = require('../utils/verify');
+const { REPORT_HIDE_THRESHOLD, isAdmin, ownerVerifiedSql, approvedSql } = require('../utils/verify');
 const LISTING_DOC_KINDS = ['등기부등본', '건축물대장', '기타'];
 
 const router = express.Router();
@@ -169,6 +172,21 @@ router.post('/admin/verifications/:id/reject', admin, (req, res, next) => {
 });
 
 // ---- 관리자: 매물 등록 심사 ----
+// ---- 관리자: 첫 화면 요약 숫자 ----
+router.get('/admin/stats', admin, a(async (req, res) => {
+  const [[s]] = await db.query(
+    `SELECT
+       (SELECT COUNT(*) FROM users WHERE provider <> 'demo') AS users,
+       (SELECT COUNT(*) FROM users WHERE provider <> 'demo' AND created_at >= CURDATE()) AS users_today,
+       (SELECT COUNT(*) FROM listings l WHERE l.report_count < ? AND ${approvedSql('l')}) AS public_listings,
+       (SELECT COUNT(*) FROM listing_reviews WHERE status = 'pending') AS pending_reviews,
+       (SELECT COUNT(*) FROM listing_verifications WHERE status = 'pending') AS pending_listing_verifications,
+       (SELECT COUNT(*) FROM landlord_verifications WHERE status = 'pending') AS pending_user_verifications,
+       (SELECT COUNT(*) FROM listings WHERE report_count >= ?) AS hidden_listings`,
+    [REPORT_HIDE_THRESHOLD, REPORT_HIDE_THRESHOLD]);
+  res.json(Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Number(v)])));
+}));
+
 router.get('/admin/listings', admin, a(async (req, res) => {
   const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
   const [rows] = await db.query(

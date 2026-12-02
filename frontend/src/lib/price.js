@@ -37,6 +37,15 @@ export function verdictText(cmp, label = '월세') {
   return `${subj(label)} 주변 평균 시세 대비 약 ${cmp.pct}% ${cmp.direction === 'cheaper' ? '저렴' : '비쌈'}`;
 }
 
+/** 목록 카드용 짧은 표시: { text, tone: 'good'|'bad'|'same' } 또는 null */
+export function shortVerdict(cmp) {
+  if (!cmp) return null;
+  if (cmp.direction === 'similar') return { text: '시세 수준', tone: 'same' };
+  return cmp.direction === 'cheaper'
+    ? { text: `시세보다 ${cmp.pct}% 저렴`, tone: 'good' }
+    : { text: `시세보다 ${cmp.pct}% 비쌈`, tone: 'bad' };
+}
+
 /** 'YYYY-MM' → 'YY.M월' 축 라벨 */
 export function ymLabel(ym) {
   const [y, m] = ym.split('-');

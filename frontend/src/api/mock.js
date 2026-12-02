@@ -456,6 +456,19 @@ export async function rejectListingVerification(id, reason) {
   return reviewListingVerif(id, 'rejected', String(reason).trim());
 }
 
+export async function adminStats() {
+  await wait(100);
+  const flags = LISTINGS.map(withFlags);
+  return {
+    users: 1 + new Set(LISTINGS.map((l) => l.owner_id)).size, users_today: 1,
+    public_listings: flags.filter((l) => !l.hidden && (l.review_status || 'approved') === 'approved').length,
+    pending_reviews: [...reviews.values()].filter((r) => r.status === 'pending').length,
+    pending_listing_verifications: listingVerifs.filter((v) => v.status === 'pending').length,
+    pending_user_verifications: verifications.filter((v) => v.status === 'pending').length,
+    hidden_listings: flags.filter((l) => l.hidden).length,
+  };
+}
+
 export async function adminReported() {
   await wait();
   return LISTINGS.filter((l) => reportCounts.get(l.listing_id))

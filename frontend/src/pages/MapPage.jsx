@@ -21,6 +21,9 @@ import { addPlace, loadPlaces, removePlace, savePlaces, LABEL_MAX } from '../lib
 import { shareListing, sharedListingId } from '../lib/share.js';
 import { haversine } from '../lib/geo.js';
 import { pushRecent } from '../lib/recent.js';
+import { comparePrice, shortVerdict } from '../lib/price.js';
+import { areaAvgRent } from '../lib/areaPrice.js';
+import WelcomeCard, { markWelcomeSeen, welcomeSeen } from '../components/WelcomeCard.jsx';
 
 const RADII = [500, 1000, 2000, 3000];
 
@@ -38,6 +41,16 @@ export default function MapPage() {
   const [radius, setRadius] = useState(1000);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [listings, setListings] = useState([]);
+  // 목록 카드의 '시세 대비' 표시용 구별 평균 월세 { lawd_cd: 만원 }
+  const [areaAvg, setAreaAvg] = useState({});
+  useEffect(() => {
+    const codes = [...new Set(listings.map((l) => l.lawd_cd).filter(Boolean))].filter((c) => !(c in areaAvg));
+    if (!codes.length) return;
+    let alive = true;
+    Promise.all(codes.map((c) => areaAvgRent(c).then((v) => [c, v])))
+      .then((pairs) => alive && setAreaAvg((m) => ({ ...m, ...Object.fromEntries(pairs) })));
+    return () => { alive = false; };
+  }, [listings]); // eslint-disable-line react-hooks/exhaustive-deps
   const [infra, setInfra] = useState({ subway: [], convenience: [], mart: [] });
   const [layers, setLayers] = useState({ listing: true, subway: true, convenience: true, mart: true });
   const [selectedId, setSelectedId] = useState(null);
@@ -138,6 +151,10 @@ export default function MapPage() {
 
   // 공유 링크(?listing=번호)로 들어오면 그 매물 위치를 중심지로 하고 상세를 바로 연다
   const location = useLocation();
+  // 첫 방문 환영 카드 (공유 링크로 들어온 경우엔 바로 매물을 보여주므로 띄우지 않음)
+  const [welcome, setWelcome] = useState(() => !welcomeSeen() && !sharedListingId(window.location.search));
+  useEffect(() => { if (welcome) track('welcome_show'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeWelcome = useCallback(() => { markWelcomeSeen(); setWelcome(false); track('welcome_skip'); }, []);
   useEffect(() => {
     const id = sharedListingId(location.search);
     if (!id) return;
@@ -380,6 +397,10 @@ export default function MapPage() {
                 <button onClick={() => openDetail(l)}>
                   <strong>{l.deposit.toLocaleString()}/{l.rent}</strong> <span>{l.title}</span>
                   <VerifyBadges listing={l} small />
+                  {(() => {
+                    const v = shortVerdict(comparePrice(l.rent, areaAvg[l.lawd_cd]));
+                    return v && <span className={`price-tag ${v.tone}`} title={`구 평균 월세 ${areaAvg[l.lawd_cd]}만원 기준 (최근 3개월 실거래)`}>{v.text}</span>;
+                  })()}
                   <span className="muted">{l.room_type} · {l.area}㎡ · {formatDistance(l.distance_m)}</span>
                 </button>
               </li>
@@ -389,6 +410,11 @@ export default function MapPage() {
       </aside>
 
       <section className="map-area">
+        {welcome && (
+          <WelcomeCard onClose={closeWelcome}
+            onPick={(c) => { markWelcomeSeen(); setWelcome(false); track('welcome_pick', { center: c.short }); pickCenter(c); }} />
+        )}
+        <button type="button" className="about-btn" onClick={() => { setWelcome(true); track('welcome_reopen'); }}>서비스 소개</button>
         <LayerToggle layers={layers} counts={counts} onChange={setLayers} />
         <KakaoMap
           center={center}

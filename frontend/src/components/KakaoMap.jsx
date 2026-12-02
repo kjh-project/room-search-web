@@ -92,7 +92,9 @@ export default function KakaoMap({
     const kakao = kakaoRef.current;
     listingOverlays.current.forEach((o) => o.setMap(null));
     listingOverlays.current = listings.map((l) => {
-      const btn = el('button', `price-pin${l.listing_id === selectedId ? ' selected' : ''}`, `${l.deposit}/${l.rent}`);
+      const level = l.listing_verified ? ' v-listing' : l.owner_verified ? ' v-user' : '';
+      const btn = el('button', `price-pin${level}${l.listing_id === selectedId ? ' selected' : ''}`, `${l.deposit}/${l.rent}`);
+      btn.title = l.listing_verified ? '매물 인증' : l.owner_verified ? '사용자 인증' : '미인증';
       btn.title = l.title;
       btn.onclick = () => onSelectListing?.(l);
       return new kakao.maps.CustomOverlay({
@@ -117,7 +119,9 @@ export default function KakaoMap({
     box.append(
       el('strong', null, l.title),
       el('div', null, `보증금 ${l.deposit.toLocaleString()} / 월세 ${l.rent}만원`),
-      el('div', 'muted', `${l.room_type} · ${l.area}㎡${l.distance_m != null ? ` · 중심지에서 ${formatDistance(l.distance_m)}` : ''}`)
+      el('div', 'muted', `${l.room_type} · ${l.area}㎡${l.distance_m != null ? ` · 중심지에서 ${formatDistance(l.distance_m)}` : ''}`),
+      el('div', `info-verify${l.listing_verified ? ' v-listing' : l.owner_verified ? ' v-user' : ''}`,
+        l.listing_verified ? '매물 인증 · 사용자 인증' : l.owner_verified ? '사용자 인증' : '미인증 · 등기부등본 직접 확인')
     );
     const detail = el('button', 'btn small', '상세 보기');
     detail.onclick = () => onOpenDetail?.(l);
@@ -153,6 +157,13 @@ export default function KakaoMap({
   return (
     <div className="map-wrap">
       <div ref={boxRef} className="map" />
+      {!error && layers.listing && listings.length > 0 && (
+        <div className="pin-legend" aria-label="매물 핀 색 안내">
+          <span><i style={{ background: 'var(--blue)' }} />매물 인증</span>
+          <span><i style={{ background: '#f5b400' }} />사용자 인증</span>
+          <span><i style={{ background: '#868e96' }} />미인증</span>
+        </div>
+      )}
       {error && (
         <div className="map-error">
           <strong>지도를 불러오지 못했어요</strong>

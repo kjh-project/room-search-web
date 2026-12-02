@@ -244,17 +244,45 @@ function Reported({ setNotice, setError }) {
   );
 }
 
+/** 관리자 첫 화면 요약 카드 (누르면 해당 탭으로) */
+function StatCards({ stats, onPick }) {
+  if (!stats) return null;
+  const cards = [
+    { label: '회원', value: stats.users, sub: stats.users_today ? `오늘 +${stats.users_today}` : null },
+    { label: '공개 매물', value: stats.public_listings },
+    { label: '매물 심사 대기', value: stats.pending_reviews, tab: 'listings', warn: true },
+    { label: '매물 인증 대기', value: stats.pending_listing_verifications, tab: 'listing-verify', warn: true },
+    { label: '사용자 인증 대기', value: stats.pending_user_verifications, tab: 'verify', warn: true },
+    { label: '신고 숨김', value: stats.hidden_listings, tab: 'reported', warn: true },
+  ];
+  return (
+    <div className="stat-cards">
+      {cards.map((c) => {
+        const body = (<><span className="stat-label">{c.label}</span><strong>{c.value.toLocaleString()}</strong>{c.sub && <span className="stat-sub">{c.sub}</span>}</>);
+        const cls = `stat-card${c.warn && c.value > 0 ? ' warn' : ''}`;
+        return c.tab
+          ? <button key={c.label} type="button" className={cls} onClick={() => onPick(c.tab)}>{body}</button>
+          : <div key={c.label} className={cls}>{body}</div>;
+      })}
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const [tab, setTab] = useState('listings');
   const [pendingCount, setPendingCount] = useState(null);
-  useEffect(() => { api.adminListings('pending').then((r) => setPendingCount(r.length)).catch(() => {}); }, []);
+  const [stats, setStats] = useState(null);
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
+  // 승인·반려 등으로 안내 문구가 바뀔 때마다 요약 숫자도 다시 불러온다
+  useEffect(() => { api.adminStats().then(setStats).catch(() => {}); }, [notice]);
+  useEffect(() => { if (stats) setPendingCount(stats.pending_reviews); }, [stats]);
   const say = useCallback((m) => { setNotice(m); setError(null); }, []);
   const oops = useCallback((m) => { setError(m); setNotice(null); }, []);
   return (
     <main className="mypage admin-page">
       <h1>관리자</h1>
+      <StatCards stats={stats} onPick={setTab} />
       <div className="tabs">
         <button className={tab === 'listings' ? 'on' : ''} onClick={() => setTab('listings')}>
           매물 심사{pendingCount ? ` ${pendingCount}` : ''}

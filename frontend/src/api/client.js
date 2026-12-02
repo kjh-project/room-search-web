@@ -91,6 +91,7 @@ export const api = {
   loginWithCode: (provider, code, redirectUri) =>
     USE_MOCK ? mock.login(provider) : request(`/auth/${provider}`, { method: 'POST', body: { code, redirectUri } }),
   me: () => (USE_MOCK ? mock.me() : request('/me')),
+  deleteAccount: () => (USE_MOCK ? mock.deleteAccount() : request('/me', { method: 'DELETE', body: { confirm: true } })),
   getFavorites: () => (USE_MOCK ? mock.getFavorites() : toListings(request('/favorites'))),
   addFavorite: (id) => (USE_MOCK ? mock.addFavorite(id) : request(`/favorites/${id}`, { method: 'POST' })),
   removeFavorite: (id) => (USE_MOCK ? mock.removeFavorite(id) : request(`/favorites/${id}`, { method: 'DELETE' })),

@@ -99,6 +99,15 @@ export async function me() { await wait(50); return { ...MOCK_USER, verified: me
 export async function getFavorites() { await wait(); return LISTINGS.filter((l) => favorites.has(l.listing_id)).map(withFlags); }
 export async function addFavorite(id) { await wait(50); favorites.add(Number(id)); return null; }
 export async function removeFavorite(id) { await wait(50); favorites.delete(Number(id)); return null; }
+// 회원 탈퇴 (목업): 내 매물·찜·인증 신청을 지운다. 목업에선 다시 로그인하면 같은 테스트 계정으로 시작.
+export async function deleteAccount() {
+  await wait(300);
+  const before = LISTINGS.length;
+  for (let i = LISTINGS.length - 1; i >= 0; i--) if (LISTINGS[i].owner_id === MOCK_USER.id) LISTINGS.splice(i, 1);
+  favorites = new Set();
+  myVerification = { status: 'none' };
+  return { ok: true, deletedListings: before - LISTINGS.length };
+}
 export async function getMyListings() { await wait(); return LISTINGS.filter((l) => l.owner_id === MOCK_USER.id).map(withFlags); }
 
 // ---- SFR-012·013 매물 등록·관리·신고 ----

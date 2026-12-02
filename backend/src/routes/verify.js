@@ -176,8 +176,8 @@ router.post('/admin/verifications/:id/reject', admin, (req, res, next) => {
 router.get('/admin/stats', admin, a(async (req, res) => {
   const [[s]] = await db.query(
     `SELECT
-       (SELECT COUNT(*) FROM users WHERE provider <> 'demo') AS users,
-       (SELECT COUNT(*) FROM users WHERE provider <> 'demo' AND created_at >= CURDATE()) AS users_today,
+       (SELECT COUNT(*) FROM users WHERE provider NOT IN ('demo', 'deleted')) AS users,
+       (SELECT COUNT(*) FROM users WHERE provider NOT IN ('demo', 'deleted') AND created_at >= CURDATE()) AS users_today,
        (SELECT COUNT(*) FROM listings l WHERE l.report_count < ? AND ${approvedSql('l')}) AS public_listings,
        (SELECT COUNT(*) FROM listing_reviews WHERE status = 'pending') AS pending_reviews,
        (SELECT COUNT(*) FROM listing_verifications WHERE status = 'pending') AS pending_listing_verifications,

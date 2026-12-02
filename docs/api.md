@@ -190,3 +190,16 @@ DB: `schema-verify.sql` 의 `listing_reviews` 테이블 (`sudo update` 가 자�
 | GET | `/api/admin/listing-verifications/:id/doc` | 관리자 | 서류 파일 (심사 후엔 404) |
 | POST | `/api/admin/listing-verifications/:id/approve` | 관리자 | 승인 → `{ok, status, listingsApproved}` · 서류 파일 삭제 |
 | POST | `/api/admin/listing-verifications/:id/reject` | 관리자 | `{reason}` 필수 · 서류 파일 삭제 |
+
+## 회원 탈퇴 (준희)
+
+| 메서드 | 경로 | 권한 | 설명 |
+|---|---|---|---|
+| DELETE | `/api/me` | 로그인 | body `{ "confirm": true }` 필수 → `{ ok, deletedListings }` |
+
+- **삭제:** 내가 등록한 매물(사진 파일, 그 매물의 채팅·찜·신고·심사·매물 인증 포함), 내 찜, 사용자·매물 인증 신청과 서류 파일, 관리자 지정
+- **익명화:** `users` 행은 남기고 `provider='deleted'`, 닉네임 `탈퇴한 사용자`, 이메일 삭제 → 다른 매물에 보낸 채팅은 상대방 기록으로 남음
+- 같은 카카오·구글 계정으로 다시 로그인하면 **새 회원**으로 시작
+- 탈퇴한 계정의 로그인 토큰은 만료 전이라도 모든 API 에서 401 (`utils/accountStatus.js`, 1분 캐시)
+- 채팅방 `other.deleted = true` 이면 메시지 전송 410, 화면은 입력창 대신 안내
+- **마지막 관리자는 탈퇴 불가** (409)

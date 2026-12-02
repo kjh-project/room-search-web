@@ -17,6 +17,18 @@ const db = require('../db');
 const auth = require('../middleware/auth');
 
 const { isAdmin, isVerified } = require('../utils/verify');
+const fs = require('fs');
+const path = require('path');
+const { removeUploadedFile } = require('../utils/files');
+const { markDeleted } = require('../utils/accountStatus');
+
+// 인증 서류 파일 삭제 (verify.js 와 같은 private 폴더, 폴더 밖 경로 방지)
+const DOC_DIR = path.join(__dirname, '../../private/verifications');
+const removeVerificationDoc = (name) => {
+  if (!name) return;
+  fs.promises.unlink(path.join(DOC_DIR, path.basename(name)))
+    .catch((e) => e.code !== 'ENOENT' && console.error('서류 삭제 실패:', e.message));
+};
 const router = express.Router();
 
 const form = (obj) => new URLSearchParams(Object.entries(obj).filter(([, v]) => v)).toString();
@@ -103,6 +115,52 @@ router.post('/auth/:provider', async (req, res) => {
     console.error(e.message, e.detail || '');
     res.status(e.status || 500).json({ error: e.status ? e.message : '로그인 처리 중 오류가 발생했습니다.' });
   }
+});
+
+// ---- DELETE /api/me : 회원 탈퇴 (준희) ----
+// 지우는 것: 내가 등록한 매물(+사진·그 매물의 채팅/찜/신고/심사), 내 찜, 인증 신청과 서류 파일, 관리자 지정, 닉네임·이메일
+// 남기는 것: 내가 다른 매물에 보낸 채팅 메시지(상대방 기록) → 이름은 '탈퇴한 사용자'로 표시
+// 같은 카카오·구글 계정으로 다시 로그인하면 새 회원으로 시작한다.
+router.delete('/me', auth, async (req, res, next) => {
+  if (!req.body || req.body.confirm !== true) return res.status(400).json({ error: '탈퇴 확인이 필요합니다.' });
+  const id = req.user.id;
+  const conn = await db.getConnection();
+  let images = [], docs = [], listingCount = 0;
+  try {
+    await conn.beginTransaction();
+    const [[me]] = await conn.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [id]);
+    if (!me) { await conn.rollback(); return res.status(404).json({ error: '존재하지 않는 사용자입니다.' }); }
+    const [adm] = await conn.query('SELECT (SELECT COUNT(*) FROM admins WHERE user_id = ?) AS mine, (SELECT COUNT(*) FROM admins) AS total', [id]);
+    if (adm[0].mine && adm[0].total <= 1) {
+      await conn.rollback();
+      return res.status(409).json({ error: '마지막 관리자는 탈퇴할 수 없어요. 다른 관리자를 먼저 지정해 주세요.' });
+    }
+    const [ls] = await conn.query('SELECT image_path FROM listings WHERE owner_id = ?', [id]);
+    listingCount = ls.length;
+    images = ls.map((l) => l.image_path).filter(Boolean);
+    const [d1] = await conn.query('SELECT doc_path FROM landlord_verifications WHERE user_id = ? AND doc_path IS NOT NULL', [id]);
+    const [d2] = await conn.query('SELECT doc_path FROM listing_verifications WHERE user_id = ? AND doc_path IS NOT NULL', [id]);
+    docs = [...d1, ...d2].map((r) => r.doc_path);
+
+    await conn.query('DELETE FROM listings WHERE owner_id = ?', [id]); // 매물에 딸린 채팅·찜·신고·심사·매물 인증은 함께 삭제(CASCADE)
+    await conn.query('DELETE FROM favorites WHERE user_id = ?', [id]);
+    await conn.query('DELETE FROM listing_verifications WHERE user_id = ?', [id]);
+    await conn.query('DELETE FROM landlord_verifications WHERE user_id = ?', [id]);
+    await conn.query('DELETE FROM admins WHERE user_id = ?', [id]);
+    await conn.query(
+      `UPDATE users SET provider = 'deleted', provider_id = CONCAT('deleted-', id, '-', UNIX_TIMESTAMP()),
+                        nickname = '탈퇴한 사용자', email = NULL WHERE id = ?`, [id]);
+    await conn.commit();
+  } catch (e) {
+    await conn.rollback();
+    return next(e);
+  } finally {
+    conn.release();
+  }
+  markDeleted(id);
+  await Promise.all(images.map((p) => removeUploadedFile(p)));
+  docs.forEach(removeVerificationDoc);
+  res.json({ ok: true, deletedListings: listingCount });
 });
 
 router.get('/me', auth, async (req, res) => {

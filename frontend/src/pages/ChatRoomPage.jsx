@@ -130,6 +130,9 @@ export default function ChatRoomPage() {
       </div>
 
       {error && <p className="error">{error}</p>}
+      {room.other.deleted ? (
+        <p className="hidden-warning" role="status">상대방이 탈퇴해서 더 이상 메시지를 보낼 수 없어요. 지난 대화는 그대로 볼 수 있어요.</p>
+      ) : (
       <form className="chat-input" onSubmit={send}>
         <textarea
           rows={1}
@@ -141,6 +144,7 @@ export default function ChatRoomPage() {
         />
         <button className="btn" disabled={!text.trim() || sending}>전송</button>
       </form>
+      )}
       <p className="footnote chat-note">Enter 전송 · Shift+Enter 줄바꿈 · 새 메시지는 3초마다 확인해요. 계약금 송금 요청 등 금전 거래는 직접 만나 확인한 뒤 진행하세요.</p>
     </main>
   );

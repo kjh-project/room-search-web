@@ -354,3 +354,13 @@ button.stat-card:hover { border-color: var(--blue); }
 .about-btn { position: absolute; z-index: 20; right: 12px; bottom: 26px; border: 1px solid var(--line); background: rgba(255,255,255,.95); border-radius: 99px; padding: 5px 12px; font: inherit; font-size: 12px; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
 .about-btn:hover { color: var(--blue); border-color: var(--blue); }
 @media (max-width: 420px) { .welcome-card { padding: 20px 16px 14px; } .welcome-card h2 { font-size: 18px; } }
+
+/* 회원 탈퇴 */
+.withdraw { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); text-align: right; }
+.link-btn { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.withdraw.open { text-align: left; border: 1px solid #ffc9c9; background: #fff8f8; border-radius: 12px; padding: 14px 16px; }
+.withdraw.open h2 { margin: 0 0 6px; font-size: 16px; color: #c92a2a; }
+.withdraw.open ul { margin: 6px 0 10px; padding-left: 18px; font-size: 13px; line-height: 1.7; }
+.withdraw.open label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; max-width: 280px; margin-bottom: 8px; }
+.btn.danger:disabled { opacity: .45; cursor: not-allowed; }
+

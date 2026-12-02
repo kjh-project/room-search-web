@@ -77,34 +77,56 @@ function WithdrawSection({ mineCount, favCount, isAdmin, onDone }) {
       setBusy(false);
     }
   };
+  const ready = typed.trim() === '탈퇴';
+  const close = () => { setOpen(false); setTyped(''); setError(null); };
   if (!open) {
     return (
       <div className="withdraw">
-        <button type="button" className="link-btn" onClick={() => setOpen(true)}>회원 탈퇴</button>
+        <button type="button" className="withdraw-open" onClick={() => setOpen(true)}>
+          <LeaveIcon /><span>회원 탈퇴</span>
+        </button>
       </div>
     );
   }
   return (
     <section className="withdraw open" aria-label="회원 탈퇴">
-      <h2>회원 탈퇴</h2>
-      <p>탈퇴하면 아래 정보가 <b>바로 삭제되고 되돌릴 수 없어요.</b></p>
-      <ul>
-        <li>내가 등록한 매물 <b>{mineCount}개</b>와 사진, 그 매물에 온 문의 채팅</li>
-        <li>관심 매물(찜) <b>{favCount}개</b>, 사용자·매물 인증 정보와 제출한 서류</li>
-        <li>닉네임 등 계정 정보 (다른 매물에 보낸 채팅은 상대방 기록이라 <b>'탈퇴한 사용자'</b>로 남아요)</li>
+      <div className="wd-head">
+        <span className="wd-icon" aria-hidden="true"><LeaveIcon /></span>
+        <div>
+          <h2>정말 탈퇴하시겠어요?</h2>
+          <p>아래 정보가 바로 삭제되고 <b>되돌릴 수 없어요.</b></p>
+        </div>
+      </div>
+      <ul className="wd-list">
+        <li><b>내 매물 {mineCount}개</b><span>사진과 그 매물에 온 문의 채팅까지 함께 삭제</span></li>
+        <li><b>관심 매물 {favCount}개</b><span>찜 목록, 사용자·매물 인증 정보와 제출한 서류</span></li>
+        <li><b>계정 정보</b><span>닉네임·이메일 삭제 · 다른 매물에 보낸 채팅은 상대방 기록이라 '탈퇴한 사용자'로 남아요</span></li>
       </ul>
-      {isAdmin && <p className="muted">관리자 계정이에요. 다른 관리자가 없으면 탈퇴할 수 없어요.</p>}
-      <label><span>계속하려면 <b>탈퇴</b>라고 입력해 주세요</span>
-        <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="탈퇴" />
+      {isAdmin && <p className="wd-note">관리자 계정이에요. 다른 관리자가 없으면 탈퇴할 수 없어요.</p>}
+      <label className="wd-confirm">
+        <span>계속하려면 아래 칸에 <b>탈퇴</b>라고 입력해 주세요</span>
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="탈퇴"
+          className={ready ? 'ok' : ''} autoFocus />
       </label>
       {error && <p className="error">{error}</p>}
-      <div className="row-btns">
-        <button type="button" className="btn small danger" disabled={typed.trim() !== '탈퇴' || busy} onClick={go}>
+      <div className="wd-btns">
+        <button type="button" className="btn wd-cancel" onClick={close}>취소</button>
+        <button type="button" className="btn danger wd-go" disabled={!ready || busy} onClick={go}>
           {busy ? '탈퇴 처리 중…' : '회원 탈퇴하기'}
         </button>
-        <button type="button" className="btn small outline" onClick={() => { setOpen(false); setTyped(''); setError(null); }}>취소</button>
       </div>
     </section>
+  );
+}
+
+function LeaveIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <path d="M16 17l5-5-5-5" />
+      <path d="M21 12H9" />
+    </svg>
   );
 }
 

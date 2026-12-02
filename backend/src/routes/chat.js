@@ -45,7 +45,8 @@ async function loadRoom(req, res) {
   if (!roomId) { res.status(400).json({ error: '잘못된 채팅방 번호입니다.' }); return null; }
   const [rows] = await db.query(
     `SELECT r.*, l.title AS listing_title, l.deposit, l.rent, l.room_type, l.report_count,
-            t.nickname AS tenant_nickname, d.nickname AS landlord_nickname
+            t.nickname AS tenant_nickname, d.nickname AS landlord_nickname,
+            t.provider AS tenant_provider, d.provider AS landlord_provider
        FROM chat_rooms r
        JOIN listings l ON l.id = r.listing_id
        JOIN users t ON t.id = r.tenant_id
@@ -74,6 +75,7 @@ function view(room, me) {
       id: iAmTenant ? room.landlord_id : room.tenant_id,
       nickname: (iAmTenant ? room.landlord_nickname : room.tenant_nickname) || '알 수 없음',
       role: iAmTenant ? 'landlord' : 'tenant',
+      deleted: (iAmTenant ? room.landlord_provider : room.tenant_provider) === 'deleted', // 상대가 탈퇴함
     },
     myLastRead: iAmTenant ? room.tenant_last_read : room.landlord_last_read,
     otherLastRead: iAmTenant ? room.landlord_last_read : room.tenant_last_read, // 내 메시지 "읽음" 표시용
@@ -194,6 +196,8 @@ router.post('/:roomId/messages', async (req, res) => {
     const body = typeof (req.body && req.body.body) === 'string' ? req.body.body.trim() : '';
     if (!body) return res.status(400).json({ error: '메시지를 입력해 주세요.' });
     if (body.length > MAX_BODY) return res.status(400).json({ error: `메시지는 ${MAX_BODY}자 이하로 보내 주세요.` });
+    const other = room.tenant_id === req.user.id ? room.landlord_provider : room.tenant_provider;
+    if (other === 'deleted') return res.status(410).json({ error: '상대방이 탈퇴해서 메시지를 보낼 수 없어요.' });
     if (rateLimited(req.user.id)) return res.status(429).json({ error: '메시지를 너무 빨리 보내고 있어요. 잠시 후 다시 시도해 주세요.' });
 
     const [r] = await db.query('INSERT INTO chat_messages (room_id, sender_id, body) VALUES (?, ?, ?)', [room.id, req.user.id, body]);

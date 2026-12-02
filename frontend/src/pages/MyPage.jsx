@@ -60,6 +60,54 @@ function ListingVerifyForm({ listing, onDone, onCancel }) {
   );
 }
 
+/** 회원 탈퇴: 무엇이 지워지는지 보여 주고, '탈퇴'를 직접 입력해야 진행 */
+function WithdrawSection({ mineCount, favCount, isAdmin, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const go = async () => {
+    setBusy(true); setError(null);
+    try {
+      const r = await api.deleteAccount();
+      track('delete_account', { listings: r.deletedListings ?? 0 });
+      onDone(r);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  if (!open) {
+    return (
+      <div className="withdraw">
+        <button type="button" className="link-btn" onClick={() => setOpen(true)}>회원 탈퇴</button>
+      </div>
+    );
+  }
+  return (
+    <section className="withdraw open" aria-label="회원 탈퇴">
+      <h2>회원 탈퇴</h2>
+      <p>탈퇴하면 아래 정보가 <b>바로 삭제되고 되돌릴 수 없어요.</b></p>
+      <ul>
+        <li>내가 등록한 매물 <b>{mineCount}개</b>와 사진, 그 매물에 온 문의 채팅</li>
+        <li>관심 매물(찜) <b>{favCount}개</b>, 사용자·매물 인증 정보와 제출한 서류</li>
+        <li>닉네임 등 계정 정보 (다른 매물에 보낸 채팅은 상대방 기록이라 <b>'탈퇴한 사용자'</b>로 남아요)</li>
+      </ul>
+      {isAdmin && <p className="muted">관리자 계정이에요. 다른 관리자가 없으면 탈퇴할 수 없어요.</p>}
+      <label><span>계속하려면 <b>탈퇴</b>라고 입력해 주세요</span>
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="탈퇴" />
+      </label>
+      {error && <p className="error">{error}</p>}
+      <div className="row-btns">
+        <button type="button" className="btn small danger" disabled={typed.trim() !== '탈퇴' || busy} onClick={go}>
+          {busy ? '탈퇴 처리 중…' : '회원 탈퇴하기'}
+        </button>
+        <button type="button" className="btn small outline" onClick={() => { setOpen(false); setTyped(''); setError(null); }}>취소</button>
+      </div>
+    </section>
+  );
+}
+
 const LV_TAG = {
   approved: <ListingBadge small text="매물 인증됨" />,
   pending: <span className="tag warn">⏳ 매물 인증 심사 중</span>,
@@ -91,7 +139,7 @@ function ListingRows({ rows, empty, action, extra, hiddenText = '신고 누적�
 }
 
 export default function MyPage() {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [tab, setTab] = useState(location.state?.tab || 'fav');
@@ -203,6 +251,9 @@ export default function MyPage() {
             )} />
         </>
       )}
+
+      <WithdrawSection mineCount={mine?.length ?? 0} favCount={favs?.length ?? 0} isAdmin={!!user.is_admin}
+        onDone={(r) => { logout(); navigate('/', { replace: true, state: { notice: `탈퇴가 완료됐어요. 등록한 매물 ${r.deletedListings ?? 0}개를 함께 삭제했어요. 그동안 이용해 주셔서 감사해요.` } }); }} />
     </main>
   );
 }

@@ -151,6 +151,8 @@ export default function MapPage() {
 
   // 공유 링크(?listing=번호)로 들어오면 그 매물 위치를 중심지로 하고 상세를 바로 연다
   const location = useLocation();
+  // 다른 화면에서 넘어온 안내 (예: 회원 탈퇴 완료)
+  const [notice, setNotice] = useState(() => location.state?.notice || null);
   // 첫 방문 환영 카드 (공유 링크로 들어온 경우엔 바로 매물을 보여주므로 띄우지 않음)
   const [welcome, setWelcome] = useState(() => !welcomeSeen() && !sharedListingId(window.location.search));
   useEffect(() => { if (welcome) track('welcome_show'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -342,6 +344,7 @@ export default function MapPage() {
         </div>
 
         {msg && <p className="error" onClick={() => setMsg(null)}>{msg}</p>}
+        {notice && <p className="notice" onClick={() => setNotice(null)}>{notice}</p>}
 
         {detail ? (
           <div className="detail" ref={detailRef}>

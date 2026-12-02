@@ -315,6 +315,13 @@ export default function MapPage() {
           ))}
         </div>
 
+        <div className="filter-box">
+        <div className="filter-head">
+          <span>조건</span>
+          {JSON.stringify(filters) !== JSON.stringify(DEFAULT_FILTERS) && (
+            <button type="button" className="link small" onClick={() => setFilters(DEFAULT_FILTERS)}>초기화</button>
+          )}
+        </div>
         <div className="filters">
           <label>월세 최대
             <input type="number" min="0" placeholder="만원" value={filters.maxRent}
@@ -342,26 +349,32 @@ export default function MapPage() {
             </select>
           </label>
         </div>
+        </div>
 
         {msg && <p className="error" onClick={() => setMsg(null)}>{msg}</p>}
         {notice && <p className="notice" onClick={() => setNotice(null)}>{notice}</p>}
 
         {detail ? (
           <div className="detail" ref={detailRef}>
-            <button className="link" onClick={() => setDetail(null)}>← 목록으로</button>
-            <h2>{detail.title}</h2>
-            <VerifyBadges listing={full || detail} />
-            <span className={(full || detail).listing_verified || (full || detail).owner_verified ? 'verify-hint' : 'unverified'}>
-              {verifyHint(full || detail)}</span>
-            <p className="muted">{detail.address}</p>
-            <div className="kv">
-              <span>보증금/월세</span><strong>{detail.deposit.toLocaleString()} / {detail.rent}만원</strong>
-              <span>유형·면적</span><strong>{detail.room_type} · {detail.area}㎡</strong>
-              {detail.distance_m != null && (<><span>중심지까지</span><strong>{formatDistance(detail.distance_m)}</strong></>)}
-            </div>
+            <button className="back-btn" onClick={() => setDetail(null)}>← 목록으로</button>
             {full?.image_path && <img className="detail-img" src={full.image_path} alt={`${detail.title} 사진`} />}
+            <div className="detail-head">
+              <h2>{detail.title}</h2>
+              <div className="detail-price">
+                <span>보증금</span><b>{detail.deposit.toLocaleString()}</b><span>/ 월세</span><b>{detail.rent}</b><span>만원</span>
+              </div>
+              <VerifyBadges listing={full || detail} />
+              <span className={(full || detail).listing_verified || (full || detail).owner_verified ? 'verify-hint' : 'unverified'}>
+                {verifyHint(full || detail)}</span>
+            </div>
+            <div className="stat-tiles">
+              <div><span>방 유형</span><strong>{detail.room_type}</strong></div>
+              <div><span>면적</span><strong>{detail.area}㎡</strong></div>
+              {detail.distance_m != null && <div><span>중심지까지</span><strong>{formatDistance(detail.distance_m)}</strong></div>}
+            </div>
+            <p className="detail-addr">📍 {detail.address}</p>
             {full?.description && <p className="desc">{full.description}</p>}
-            <div className="row-btns">
+            <div className="row-btns detail-actions">
               <button className={`btn ${favIds.has(detail.listing_id) ? 'outline' : ''}`} onClick={() => toggleFav(detail)}>
                 {favIds.has(detail.listing_id) ? '♥ 찜 해제' : '♡ 찜하기'}
               </button>
@@ -393,22 +406,31 @@ export default function MapPage() {
             {user && full && full.owner_id !== user.id && <ReportBox listingId={detail.listing_id} />}
           </div>
         ) : (
+          <>
+          <div className="list-head">
+            <strong>매물 {listings.length}개</strong>
+            <span className="muted">{filters.sort === 'price' ? '가격 낮은 순' : '가까운 순'} · 인증 매물 먼저</span>
+          </div>
           <ul className="listing-list">
-            {listings.length === 0 && <li className="muted">조건에 맞는 매물이 없어요.</li>}
+            {listings.length === 0 && <li className="empty">조건에 맞는 매물이 없어요.<br /><span className="muted">반경을 넓히거나 조건을 바꿔 보세요.</span></li>}
             {listings.map((l) => (
               <li key={l.listing_id} className={selectedId === l.listing_id ? 'sel' : ''}>
                 <button onClick={() => openDetail(l)}>
-                  <strong>{l.deposit.toLocaleString()}/{l.rent}</strong> <span>{l.title}</span>
+                  <span className="li-top">
+                    <strong className="li-price">{l.deposit.toLocaleString()}<i>/</i>{l.rent}</strong>
+                    {(() => {
+                      const v = shortVerdict(comparePrice(l.rent, areaAvg[l.lawd_cd]));
+                      return v && <span className={`price-tag ${v.tone}`} title={`구 평균 월세 ${areaAvg[l.lawd_cd]}만원 기준 (최근 3개월 실거래)`}>{v.text}</span>;
+                    })()}
+                  </span>
+                  <span className="li-title">{l.title}</span>
+                  <span className="li-meta">{l.room_type} · {l.area}㎡ · <b>{formatDistance(l.distance_m)}</b></span>
                   <VerifyBadges listing={l} small />
-                  {(() => {
-                    const v = shortVerdict(comparePrice(l.rent, areaAvg[l.lawd_cd]));
-                    return v && <span className={`price-tag ${v.tone}`} title={`구 평균 월세 ${areaAvg[l.lawd_cd]}만원 기준 (최근 3개월 실거래)`}>{v.text}</span>;
-                  })()}
-                  <span className="muted">{l.room_type} · {l.area}㎡ · {formatDistance(l.distance_m)}</span>
                 </button>
               </li>
             ))}
           </ul>
+          </>
         )}
       </aside>
 

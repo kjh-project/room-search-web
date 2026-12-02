@@ -25,7 +25,14 @@ export default function ChatListPage() {
       <p className="muted">매물 상세에서 "집주인에게 문의하기"를 누르면 채팅이 시작돼요.</p>
       {error && <p className="error">{error}</p>}
       {!rooms && <p className="muted">불러오는 중…</p>}
-      {rooms && rooms.length === 0 && <p className="muted">아직 채팅이 없어요.</p>}
+      {rooms && rooms.length === 0 && (
+        <div className="empty-state">
+          <img src="/icons/nav-chat.svg" alt="" />
+          <strong>아직 채팅이 없어요</strong>
+          <span className="muted">지도에서 마음에 드는 매물을 열고 "집주인에게 문의하기"를 눌러 보세요.</span>
+          <Link className="btn" to="/">매물 둘러보기</Link>
+        </div>
+      )}
       <ul className="chat-list">
         {rooms?.map((r) => (
           <li key={r.id}>

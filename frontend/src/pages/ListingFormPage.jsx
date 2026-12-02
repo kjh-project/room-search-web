@@ -172,11 +172,17 @@ export default function ListingFormPage() {
 
         <label>설명<textarea rows={4} value={values.description} onChange={set('description')} placeholder="옵션, 관리비, 입주 가능일 등" /></label>
 
-        <label>사진 (jpg·png·webp, 5MB 이하)
-          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={onImage} />
+        <div className="field">
+          <span className="field-label">사진 <small>(선택)</small></span>
+          <label className={`file-drop${preview ? ' has' : ''}`}>
+            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={onImage} />
+            {preview
+              ? <img className="img-preview" src={preview} alt="선택한 사진 미리보기" />
+              : <span className="file-drop-empty"><b>📷 사진 선택</b><span className="muted">jpg·png·webp, 5MB 이하</span></span>}
+            {preview && <span className="file-drop-change">사진 바꾸기</span>}
+          </label>
           {err('image')}
-        </label>
-        {preview && <img className="img-preview" src={preview} alt="선택한 사진 미리보기" />}
+        </div>
 
         <label className="inline"><input type="checkbox" checked={values.contact_public} onChange={set('contact_public')} /> 연락처 공개에 동의합니다</label>
 

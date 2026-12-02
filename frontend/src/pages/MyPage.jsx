@@ -130,6 +130,18 @@ function LeaveIcon() {
   );
 }
 
+const KakaoMark = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="#191919" d="M12 3.5C6.75 3.5 2.5 6.86 2.5 11c0 2.66 1.76 5 4.4 6.33l-.9 3.3c-.08.3.26.54.52.37l3.93-2.6c.5.06 1.02.1 1.55.1 5.25 0 9.5-3.36 9.5-7.5S17.25 3.5 12 3.5z"/></svg>
+);
+const GoogleMark = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#4285F4" d="M22.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.9a5 5 0 0 1-2.2 3.3v2.7h3.6c2.1-1.9 3.3-4.8 3.3-7.9z"/>
+    <path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.8A11 11 0 0 0 12 23z"/>
+    <path fill="#FBBC05" d="M5.8 14.2a6.6 6.6 0 0 1 0-4.3V7.1H2.1a11 11 0 0 0 0 9.9l3.7-2.8z"/>
+    <path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7.1l3.7 2.8C6.7 7.3 9.1 5.4 12 5.4z"/>
+  </svg>
+);
+
 const LV_TAG = {
   approved: <ListingBadge small text="매물 인증됨" />,
   pending: <span className="tag warn">⏳ 매물 인증 심사 중</span>,
@@ -207,13 +219,36 @@ export default function MyPage() {
 
   return (
     <main className="mypage">
-      <h1>{user.nickname} 님의 마이페이지</h1>
-      <p className="muted">{user.provider === 'kakao' ? '카카오' : 'Google'} 계정으로 로그인</p>
-      <div className="tabs">
-        <button className={tab === 'fav' ? 'on' : ''} onClick={() => setTab('fav')}>관심 매물 {favs?.length ?? ''}</button>
-        <button className={tab === 'recent' ? 'on' : ''} onClick={() => setTab('recent')}>최근 조회 {recent.length}</button>
-        <button className={tab === 'mine' ? 'on' : ''} onClick={() => setTab('mine')}>내가 등록한 매물 {mine?.length ?? ''}</button>
-        <button className={tab === 'verify' ? 'on' : ''} onClick={() => setTab('verify')}>사용자 인증 {user.verified ? '✔' : ''}</button>
+      <section className="profile-card" aria-label="내 프로필">
+        <div className="pf-avatar" aria-hidden="true">{[...(user.nickname || '?')][0]}</div>
+        <div className="pf-main">
+          <h1>{user.nickname} <small>님</small></h1>
+          <div className="pf-chips">
+            <span className={`pf-provider ${user.provider === 'kakao' ? 'kakao' : 'google'}`}>
+              {user.provider === 'kakao' ? <KakaoMark /> : <GoogleMark />}
+              {user.provider === 'kakao' ? '카카오' : 'Google'} 로그인
+            </span>
+            {user.verified
+              ? <UserBadge />
+              : <button type="button" className="pf-verify-cta" onClick={() => setTab('verify')}>사용자 인증 받기 →</button>}
+            {user.is_admin && <Link to="/admin" className="pf-admin">관리자</Link>}
+          </div>
+        </div>
+      </section>
+      <div className="tabs pf-tabs" role="tablist">
+        {[
+          ['fav', '관심 매물', favs?.length],
+          ['recent', '최근 조회', recent.length],
+          ['mine', <><span className="pf-long">내가 등록한 매물</span><span className="pf-short">내 매물</span></>, mine?.length],
+          ['verify', '사용자 인증', null],
+        ].map(([key, label, n]) => (
+          <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>
+            <span className="pf-label">{label}</span>
+            {key === 'verify'
+              ? user.verified && <span className="pf-count ok" aria-label="인증됨">✔</span>
+              : n != null && <span className="pf-count">{n}</span>}
+          </button>
+        ))}
       </div>
       {notice && <p className="notice" onClick={() => setNotice(null)}>{notice}</p>}
       {error && <p className="error">{error}</p>}
